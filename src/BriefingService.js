@@ -215,6 +215,11 @@ const BriefingService = (() => {
       const digest = GeminiService.generateNewsDigest(newsData);
       if (digest) {
         DevOpsAgentService.recordCheck('les actualités du jour', 40);
+        // Sujets présentés aujourd'hui : les briefings des jours suivants en proposeront d'autres.
+        const shown = [];
+        ((digest.hugoEdition && digest.hugoEdition.categories) || []).forEach((c) => c.items.forEach((it) => shown.push(it.headline)));
+        (digest.categories || []).forEach((c) => (c.items || []).forEach((it) => shown.push(it.headline)));
+        NewsService.rememberTopics(shown);
         if (digest.hugoEdition && !digest.hugoEdition.available) {
           DevOpsAgentService.recordIncident({
             component: 'Actualités du jour',
@@ -597,7 +602,7 @@ const BriefingService = (() => {
         for (const cat of data.newsDigest.categories) {
           lines.push(`• ${cat.name} :`);
           for (const item of cat.items || []) {
-            lines.push(`  - ${md(item.headline)} : ${md(item.summary)}`);
+            lines.push(`  - ${md(item.headline)} : ${md(item.summary)}${item.url ? ` (${item.source || 'article'} : ${item.url})` : ''}`);
           }
         }
         lines.push('');

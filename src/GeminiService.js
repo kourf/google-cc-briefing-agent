@@ -512,8 +512,16 @@ const GeminiService = (() => {
             '  listés sous le segment et sur les articles sources de la vidéo).'
           ].join('\n')
         : '- "segments" : renvoie un tableau VIDE (aucune vidéo HugoDécrypte disponible ce matin, n’invente rien).',
-      '- "categories" : 1 à 2 objets par rubrique (un objet par dépêche), dans l’ordre ci-dessus, uniquement à partir des dépêches de la section [COMPLÉMENT D’ACTUALITÉS] et de leur corroboration presse, sans répéter un sujet déjà traité par HugoDécrypte sauf absence d’autre dépêche.',
-      '  Champs : "categoryName" (libellé exact), "headline" (titre précis), "summary" (2 à 3 phrases).',
+      '- "categories" : 1 à 2 objets par rubrique (un objet par article), dans l’ordre ci-dessus, à partir de la section [COMPLÉMENT D’ACTUALITÉS].',
+      '  Choisis les articles marqués [A…] de la rubrique (déjà triés par importance, du plus important au moins important) ; un titre [G…] seulement si la rubrique n’a aucun [A…].',
+      '  Ne reprends JAMAIS un sujet déjà traité dans les "segments" HugoDécrypte, même sous un autre angle : la rubrique doit apprendre quelque chose de NOUVEAU.',
+      '  Champs : "categoryName" (libellé exact), "ref" (la référence entre crochets de l’article utilisé, ex. "A3"), "headline" (titre précis et factuel), "summary".',
+      '  "summary" = 3 à 4 phrases, AUSSI riches qu’un sujet HugoDécrypte, en t’appuyant sur le "Chapô" et l’"Article" :',
+      '    (1) le fait : qui (prénom, nom, fonction), quoi, où (ville exacte), quand ;',
+      '    (2) le contexte : pourquoi, d’où ça vient, avec les chiffres clés de l’article (montants, votes, bilans, dates) ;',
+      '    (3) les enjeux ou les réactions : qui dit quoi, ce qui fait débat ;',
+      '    (4) la suite : prochaine étape datée (vote, procès, match, sortie), si l’article la donne.',
+      '  Sans "Article" (seulement un titre), écris 2 phrases maximum, sans rien inventer.',
       '  Rubrique Culture & Savoir : une découverte scientifique ou historique, un film ou un livre expliqué concrètement (jamais le terme abstrait "médias").',
       '  Rubrique Faits divers : délit, crime, enquête ou accident marquant avec ville exacte et motif.'
     ].join('\n');
@@ -542,10 +550,12 @@ const GeminiService = (() => {
           type: 'OBJECT',
           properties: {
             categoryName: { type: 'STRING' },
+            ref: { type: 'STRING' },
             headline: { type: 'STRING' },
             summary: { type: 'STRING' }
           },
-          required: ['categoryName', 'headline', 'summary']
+          required: ['categoryName', 'ref', 'headline', 'summary'],
+          propertyOrdering: ['categoryName', 'ref', 'headline', 'summary']
         }
       }
     },
@@ -653,9 +663,9 @@ const GeminiService = (() => {
 
     const text = generate({
       purpose: 'actualités',
-      prompt: `${buildNewsPrompt(hasHugoSource)}\n\nSOURCES DU JOUR :\n${newsData.rawContext.substring(0, 48000)}`,
+      prompt: `${buildNewsPrompt(hasHugoSource)}\n\nSOURCES DU JOUR :\n${newsData.rawContext.substring(0, 80000)}`,
       generationConfig: {
-        maxOutputTokens: 8192,
+        maxOutputTokens: 12288,
         responseMimeType: 'application/json',
         responseSchema: buildNewsSchema()
       },
@@ -691,11 +701,19 @@ const GeminiService = (() => {
     Config.NEWS_CATEGORIES.forEach((c) => {
       buckets[c.name] = [];
     });
+    const refs = newsData.refs || {};
+    const usedRefs = new Set();
     for (const rawCat of Array.isArray(parsed.categories) ? parsed.categories : []) {
       const target = Config.resolveNewsCategoryName(Utils.sanitizeText(rawCat.categoryName));
       const headline = Utils.sanitizeText(rawCat.headline);
       const summary = Utils.sanitizeText(rawCat.summary);
-      if (target && headline && summary && buckets[target].length < 2) buckets[target].push({ headline, summary });
+      // Lien vers l'article utilisé (référence donnée par l'IA, jamais une adresse qu'elle écrirait elle-même).
+      const refKey = Utils.sanitizeText(rawCat.ref || '').replace(/[[\]\s]/g, '').toUpperCase();
+      const ref = refs[refKey] && !usedRefs.has(refKey) ? refs[refKey] : null;
+      if (target && headline && summary && buckets[target].length < 2) {
+        if (ref) usedRefs.add(refKey);
+        buckets[target].push({ headline, summary, url: ref ? ref.url : '', source: ref ? ref.source : '' });
+      }
     }
 
     const categories = [];

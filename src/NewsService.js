@@ -34,22 +34,56 @@ const NewsService = (() => {
     FAITS_DIVERS: [buildGoogleSearchRss('"faits divers" OR "garde à vue" OR "accident mortel" OR meurtre OR braquage France when:2d')]
   });
 
+  /**
+   * Flux de presse par rubrique (franceinfo, articles gratuits et lisibles en entier) : ils donnent
+   * le chapô et le texte des articles, donc le contexte que les titres Google Actualités n'ont pas.
+   * Google Actualités sert à repérer les sujets importants du jour.
+   * @type {Readonly<Object<string, Array<string>>>}
+   */
+  const PRESS_BY_CATEGORY = Object.freeze({
+    P_POLITIQUE: ['politique', 'monde'],
+    E_ECONOMIE: ['economie'],
+    S_SOCIAL: ['societe'],
+    T_TECH: ['internet'],
+    E_ENVIRONNEMENT: ['environnement'],
+    L_LEGAL: ['societe/justice'],
+    CULTURE_SAVOIR: ['culture', 'sciences'],
+    SPORT: ['sports'],
+    FAITS_DIVERS: ['faits-divers']
+  });
+  const pressFeed = (section) => `https://www.franceinfo.fr/${section}.rss`;
+  /** Ordre dans lequel les rubriques choisissent leurs articles (les plus précises d'abord). */
+  const CATEGORY_PRIORITY = Object.freeze([
+    'FAITS_DIVERS', 'L_LEGAL', 'SPORT', 'CULTURE_SAVOIR', 'T_TECH', 'E_ENVIRONNEMENT', 'E_ECONOMIE', 'P_POLITIQUE', 'S_SOCIAL'
+  ]);
+  /** Articles de presse lus en entier par rubrique, et ancienneté maximale d'un article (heures). */
+  const ARTICLES_PER_CATEGORY = 2;
+  const PRESS_MAX_AGE_HOURS = 36;
+  /** Sujets déjà présentés les jours précédents (mémoire courte, pour varier les actualités). */
+  const RECENT_TOPICS_KEY = 'NEWS_RECENT_TOPICS';
+  const RECENT_TOPICS_DAYS = 3;
+
   const PAYWALL_REGEX = /lemonde\.fr|liberation\.fr|mediapart\.fr|lesechos\.fr|lexpress\.fr|lepoint\.fr|telerama\.fr|humanite\.fr|courrierinternational\.com/;
   const EXCLUDED_LINK_REGEX = /youtube\.com|youtu\.be|instagram\.com|twitter\.com|(?:^|\/\/|\.)x\.com|tiktok\.com|acast\.com|hugodecrypte\.com|spotify\.com|apple\.com|deezer\.com|linktr\.ee/;
   const BROWSER_HEADERS = Object.freeze({ 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
 
   /** Budgets minimaux (temps global restant) pour lancer les étapes facultatives. */
   const MIN_REMAINING_FOR_HUGO_ENRICHMENT_MS = 150000;
-  const MIN_REMAINING_FOR_CORROBORATION_MS = 120000;
+  const MIN_REMAINING_FOR_ARTICLES_MS = 110000;
   /** Délais des nouvelles tentatives si YouTube ne répond pas (erreurs 404 passagères du flux RSS). */
   const YOUTUBE_RETRY_DELAYS_MS = Object.freeze([2000, 4000, 8000]);
 
   /**
    * Rubriques PESTEL+ avec leurs flux RSS.
-   * @returns {Array<{id: string, name: string, rssUrls: Array<string>}>}
+   * @returns {Array<{id: string, name: string, rssUrls: Array<string>, pressUrls: Array<string>}>}
    */
   const getCategories = () =>
-    Config.NEWS_CATEGORIES.map((c) => ({ id: c.id, name: c.name, rssUrls: RSS_BY_CATEGORY[c.id] || [] }));
+    Config.NEWS_CATEGORIES.map((c) => ({
+      id: c.id,
+      name: c.name,
+      rssUrls: RSS_BY_CATEGORY[c.id] || [],
+      pressUrls: (PRESS_BY_CATEGORY[c.id] || []).map(pressFeed)
+    }));
 
   /**
    * Lit la première balise correspondante d'un fragment XML.
@@ -507,119 +541,267 @@ const NewsService = (() => {
   // Google Actualités (PESTEL+)
   // ---------------------------------------------------------------------------
 
+  /** Mots trop courants pour distinguer deux sujets d'actualité. */
+  const TOPIC_STOPWORDS = new Set([
+    'les', 'des', 'une', 'pour', 'dans', 'avec', 'sans', 'sous', 'leur', 'leurs', 'cette', 'ces', 'son', 'ses', 'sont',
+    'etre', 'avoir', 'fait', 'faire', 'plus', 'moins', 'apres', 'avant', 'depuis', 'pendant', 'contre', 'entre', 'vers',
+    'chez', 'lors', 'selon', 'mais', 'aussi', 'comme', 'tout', 'tous', 'toute', 'toutes', 'dont', 'quand', 'nouveau',
+    'nouvelle', 'nouveaux', 'nouvelles', 'france', 'francais', 'francaise', 'premier', 'premiere', 'deux', 'trois',
+    'direct', 'video', 'info', 'infos', 'ans', 'jour', 'jours', 'mardi', 'lundi', 'mercredi', 'jeudi', 'vendredi',
+    'samedi', 'dimanche', 'veut', 'peut', 'doit', 'encore', 'deja', 'pourquoi', 'comment', 'quoi', 'ce', 'qui', 'que'
+  ]);
+
   /**
-   * Extrait les mots porteurs d'un titre pour une recherche de corroboration.
-   * @param {string} headline - Titre sans la source.
-   * @returns {string}
+   * Mots porteurs d'un texte (minuscules, sans accents, 4 lettres ou plus, mots courants retirés).
+   * @param {string} text
+   * @returns {Set<string>}
    */
-  const buildCorroborationQuery = (headline) => {
-    if (!headline) return '';
-    const noPrefix = headline.replace(/^(?:EN\s+DIRECT|DIRECT|INFO\s+[A-Z-]+|VIDEO|VIDÉO|CARTE|ÉDITO)\s*[-:.]\s*/i, '');
-    const stopWords = new Set([
-      'les', 'des', 'une', 'est', 'sont', 'pour', 'par', 'sur', 'dans', 'avec', 'qui', 'que', 'dit', 'fait',
-      'avoir', 'être', 'aux', 'ses', 'son', 'cette', 'tout', 'tous', 'plus', 'après', 'avant', 'entre',
-      'contre', 'vers', 'chez', 'lors', 'sous', 'selon', 'veut', 'peut', 'aussi', 'mais'
-    ]);
-    return noPrefix
-      .replace(/['’«»"“”:,.;?!()[\]]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 3 && !stopWords.has(w.toLowerCase()))
-      .slice(0, 5)
-      .join(' ');
+  const topicWords = (text) =>
+    new Set(
+      String(text || '')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 4 && !TOPIC_STOPWORDS.has(w))
+    );
+
+  /**
+   * Deux textes parlent-ils du même sujet ? (au moins 2 mots porteurs communs, soit 40 % du plus court)
+   * Les mots très fréquents dans l'actualité du jour (ex. « Emmanuel Macron ») comptent pour moitié :
+   * citer la même personnalité ne suffit pas, mais une grande affaire (« incendie de Crans-Montana »)
+   * reste reconnue grâce à plusieurs mots communs.
+   *
+   * @param {Set<string>} a
+   * @param {Set<string>} b
+   * @param {Set<string>} [frequent] - Mots présents dans beaucoup de titres du jour.
+   * @returns {boolean}
+   */
+  const sameTopic = (a, b, frequent) => {
+    if (!a.size || !b.size) return false;
+    let common = 0;
+    a.forEach((w) => {
+      if (b.has(w)) common += frequent && frequent.has(w) ? 0.5 : 1;
+    });
+    return common >= 2 && common / Math.min(a.size, b.size) >= 0.4;
   };
 
   /**
-   * Construit le complément Google Actualités : dépêches par rubrique, corroboration presse
-   * et rubriques de repli (sans IA).
-   *
-   * @param {Array<Object>} categories - Rubriques avec flux.
-   * @param {Array<Object>} feedMappings - { catIndex } aligné sur feedResponses.
-   * @param {Array<Object|null>} feedResponses - Réponses HTTP des flux.
-   * @returns {{context: string, fallbackCategories: Array<Object>}}
+   * Mots présents dans au moins 4 titres différents du jour.
+   * @param {Array<string>} headlines
+   * @returns {Set<string>}
    */
-  const buildGoogleNewsComplement = (categories, feedMappings, feedResponses) => {
-    const grouped = categories.map(() => []);
+  const frequentWords = (headlines) => {
+    const counts = new Map();
+    for (const h of headlines) topicWords(h).forEach((w) => counts.set(w, (counts.get(w) || 0) + 1));
+    return new Set([...counts.entries()].filter(([, n]) => n >= 4).map(([w]) => w));
+  };
+
+  /**
+   * Articles d'un flux de presse (franceinfo) : titre, chapô, lien direct et date.
+   * Directs, vidéos, podcasts et articles de plus de 36 h sont ignorés.
+   *
+   * @param {string} xml
+   * @param {number} [maxItems=10]
+   * @returns {Array<{headline: string, desc: string, url: string, source: string, date: Date|null}>}
+   */
+  const parsePressItems = (xml, maxItems = 10) => {
+    if (!xml) return [];
+    const now = Date.now();
+    const items = [];
+    for (const raw of xml.split('<item>').slice(1)) {
+      if (items.length >= maxItems) break;
+      const headline = Utils.stripMarkup(readTag(raw, 'title'));
+      const url = Utils.stripMarkup(readTag(raw, 'link')).split('#')[0].trim();
+      if (!headline || !/^https?:\/\//.test(url)) continue;
+      if (/^(?:en\s+)?direct\b|^vid[ée]o\b|^podcast\b|^replay\b|^m[ée]t[ée]o\b|^(?:le\s+)?(?:jt|journal)\b/i.test(headline)) continue;
+      if (/\/(?:replay-[a-z-]+|podcasts?|videos?)\//i.test(url)) continue;
+      const parsed = new Date(Utils.stripMarkup(readTag(raw, 'pubDate')));
+      const date = isNaN(parsed.getTime()) ? null : parsed;
+      if (date && now - date.getTime() > PRESS_MAX_AGE_HOURS * 3600 * 1000) continue;
+      items.push({ headline, desc: Utils.stripMarkup(readTag(raw, 'description')).substring(0, 400), url, source: 'franceinfo', date });
+    }
+    return items;
+  };
+
+  /** Date du jour (AAAA-MM-JJ, fuseau du script). */
+  const todayIso = () => Utilities.formatDate(new Date(), Config.DEFAULTS.TIMEZONE, 'yyyy-MM-dd');
+
+  /**
+   * Titres présentés lors des briefings des jours précédents (aujourd'hui exclu : relancer
+   * un briefing le même jour redonne les mêmes sujets).
+   * @returns {Array<string>}
+   */
+  const readRecentTopics = () => {
+    try {
+      const raw = PropertiesService.getScriptProperties().getProperty(RECENT_TOPICS_KEY);
+      const today = todayIso();
+      return (raw ? JSON.parse(raw) : []).filter((e) => e && e.d !== today).flatMap((e) => e.h || []);
+    } catch {
+      return [];
+    }
+  };
+
+  /**
+   * Mémorise les sujets présentés aujourd'hui, pour proposer d'autres actualités les jours suivants.
+   * @param {Array<string>} headlines
+   */
+  const rememberTopics = (headlines) => {
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const today = todayIso();
+      const raw = props.getProperty(RECENT_TOPICS_KEY);
+      const list = (raw ? JSON.parse(raw) : []).filter((e) => e && e.d !== today);
+      list.push({ d: today, h: (headlines || []).filter(Boolean).map((h) => String(h).substring(0, 140)).slice(0, 40) });
+      props.setProperty(RECENT_TOPICS_KEY, JSON.stringify(list.slice(-RECENT_TOPICS_DAYS)));
+    } catch (error) {
+      console.warn(`Actualités : mémoire des sujets non enregistrée — ${error.message}`);
+    }
+  };
+
+  /**
+   * Construit le complément d'actualités par rubrique :
+   * - candidats = articles de presse du jour (franceinfo) ; Google Actualités dit lesquels sont
+   *   importants (un sujet repris par plusieurs médias passe devant) et sert de corroboration ;
+   * - sujets déjà traités par HugoDécrypte retirés, sujets déjà présentés les jours précédents relégués ;
+   * - les 2 meilleurs articles de chaque rubrique sont lus en entier (contexte, chiffres, enjeux).
+   *
+   * @param {Array<Object>} categories - Rubriques avec flux (getCategories).
+   * @param {Array<{catIndex: number, kind: string}>} feedMappings - Aligné sur feedResponses.
+   * @param {Array<Object|null>} feedResponses - Réponses HTTP des flux.
+   * @param {Object|null} hugoEpisode - Édition HugoDécrypte du jour (sujets à ne pas répéter).
+   * @returns {{context: string, fallbackCategories: Array<Object>, refs: Object<string, {url: string, source: string}>}}
+   */
+  const buildGoogleNewsComplement = (categories, feedMappings, feedResponses, hugoEpisode) => {
+    const press = categories.map(() => []);
+    const google = categories.map(() => []);
     feedMappings.forEach((mapping, idx) => {
-      const perFeed = categories[mapping.catIndex].rssUrls.length > 1 ? 3 : 5;
-      grouped[mapping.catIndex].push(...parseGoogleNewsItems(Utils.okText(feedResponses[idx]), perFeed));
+      const text = Utils.okText(feedResponses[idx]);
+      if (mapping.kind === 'press') press[mapping.catIndex].push(...parsePressItems(text, 10));
+      else google[mapping.catIndex].push(...parseGoogleNewsItems(text, categories[mapping.catIndex].rssUrls.length > 1 ? 4 : 6));
     });
 
-    // Déduplication par rubrique et préparation de la corroboration (2 titres principaux par rubrique)
-    const corrobJobs = [];
-    const deduped = grouped.map((items, catIdx) => {
-      const seen = new Set();
-      const unique = items.filter((it) => {
-        const key = it.headline.toLowerCase().substring(0, 50);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      for (const top of unique.slice(0, 2)) {
-        const q = buildCorroborationQuery(top.headline);
-        if (q) corrobJobs.push({ catIdx, url: buildGoogleSearchRss(q) });
+    const hugoTopics = ((hugoEpisode && hugoEpisode.segments) || []).map((s) =>
+      topicWords([s.title, ...(s.pressHeadlines || []).slice(0, 3)].join(' '))
+    );
+    const recentTopics = readRecentTopics().map(topicWords);
+    const googleAll = google.flat().map((g) => ({ item: g, words: topicWords(g.headline) }));
+    const frequent = frequentWords([...press.flat().map((p) => p.headline), ...google.flat().map((g) => g.headline)]);
+    const fromHugo = (words) => hugoTopics.some((h) => sameTopic(words, h, frequent));
+
+    // 1. Choix des articles : importance (repris par Google Actualités), nouveauté, sujets distincts.
+    //    Un sujet n'apparaît que dans UNE rubrique : les rubriques précises (faits divers, justice, sport…)
+    //    choisissent avant les rubriques larges (société, politique), qui reprennent souvent les mêmes articles.
+    let skippedHugo = 0;
+    const taken = [];
+    const picks = categories.map(() => []);
+    const priority = categories
+      .map((cat, i) => ({ i, rank: CATEGORY_PRIORITY.indexOf(cat.id) }))
+      .sort((a, b) => (a.rank < 0 ? 99 : a.rank) - (b.rank < 0 ? 99 : b.rank));
+    for (const { i } of priority) {
+      const seenUrls = new Set();
+      const scored = [];
+      for (const it of press[i]) {
+        if (seenUrls.has(it.url)) continue;
+        seenUrls.add(it.url);
+        const words = topicWords(it.headline);
+        if (fromHugo(words)) {
+          skippedHugo += 1;
+          continue;
+        }
+        const echoes = googleAll.filter((g) => sameTopic(words, g.words, frequent));
+        const seenBefore = recentTopics.some((r) => sameTopic(words, r, frequent));
+        const ageHours = it.date ? (Date.now() - it.date.getTime()) / 3600000 : 24;
+        const score = echoes.length * 2 - (seenBefore ? 6 : 0) + Math.max(0, 1 - ageHours / 24);
+        const sources = [...new Set(echoes.map((g) => g.item.source).filter((s) => s && !/franceinfo/i.test(s)))].slice(0, 3);
+        scored.push(Object.assign({}, it, { words, score, sources }));
       }
-      return unique;
-    });
+      scored.sort((a, b) => b.score - a.score);
+      for (const it of scored) {
+        if (picks[i].length >= ARTICLES_PER_CATEGORY) break;
+        if (taken.some((w) => sameTopic(w, it.words, frequent))) continue;
+        picks[i].push(it);
+        taken.push(it.words);
+      }
+    }
+    if (skippedHugo > 0) console.log(`Actualités : ${skippedHugo} article(s) écarté(s), sujet déjà traité par HugoDécrypte.`);
 
-    const corrobByCat = categories.map(() => []);
-    if (corrobJobs.length > 0 && Utils.hasTimeFor(MIN_REMAINING_FOR_CORROBORATION_MS)) {
-      const responses = Utils.fetchUrlsSafely(corrobJobs.map((j) => ({ url: j.url })));
-      corrobJobs.forEach((job, j) => {
-        corrobByCat[job.catIdx].push(...parseGoogleNewsItems(Utils.okText(responses[j]), 4).map((e) => e.title));
+    // 2. Lecture des articles choisis (en parallèle, dans le budget temps).
+    const toRead = picks.flat();
+    if (toRead.length > 0 && Utils.hasTimeFor(MIN_REMAINING_FOR_ARTICLES_MS)) {
+      const pages = Utils.fetchUrlsSafely(toRead.map((it) => ({ url: it.url, headers: BROWSER_HEADERS })));
+      toRead.forEach((it, i) => {
+        // Titre et chapô déjà donnés à part : seul le corps de l'article est gardé.
+        it.facts = extractArticleFacts(Utils.okText(pages[i]))
+          .split(' | ')
+          .filter((part) => part && part !== it.desc && !part.startsWith(it.headline.substring(0, 30)))
+          .join(' | ');
       });
-    } else if (corrobJobs.length > 0) {
-      console.warn('Google Actualités : corroboration ignorée (budget temps).');
+      console.log(`Actualités : ${toRead.filter((it) => it.facts).length}/${toRead.length} article(s) de presse lus en entier.`);
+    } else if (toRead.length > 0) {
+      console.warn('Actualités : lecture des articles ignorée (budget temps), chapôs seulement.');
     }
 
-    let context = "=== COMPLÉMENT D'ACTUALITÉS PAR RUBRIQUE (SOURCES GOOGLE ACTUALITÉS FRANCE) ===\n";
+    // 3. Contexte pour l'IA, références (liens) et rubriques de repli (sans IA).
+    const refs = {};
+    let refCount = 0;
+    const newRef = (prefix, item) => {
+      refCount += 1;
+      const ref = `${prefix}${refCount}`;
+      refs[ref] = { url: item.url, source: item.source };
+      return ref;
+    };
+    let context =
+      "=== COMPLÉMENT D'ACTUALITÉS PAR RUBRIQUE (ARTICLES DE PRESSE DU JOUR, SUJETS DIFFÉRENTS DE HUGODÉCRYPTE) ===\n";
     const fallbackCategories = [];
+    const tz = Config.DEFAULTS.TIMEZONE;
 
     categories.forEach((cat, i) => {
-      const items = deduped[i];
-      if (items.length === 0) return;
+      const chosen = picks[i];
+      const others = google[i].filter((g) => !fromHugo(topicWords(g.headline)) && !chosen.some((c) => sameTopic(c.words, topicWords(g.headline), frequent)));
+      if (chosen.length === 0 && others.length === 0) return;
 
       context += `\n[${cat.name}]\n`;
-      const seen = new Set(items.map((it) => it.title.toLowerCase().substring(0, 45)));
-      for (const it of items) {
-        context += `- ${it.headline} (source : ${it.source})${it.desc ? ` — ${it.desc}` : ''}\n`;
+      for (const it of chosen) {
+        const when = it.date ? ` ${Utilities.formatDate(it.date, tz, 'dd/MM à HH')}h` : '';
+        context += `- [${newRef('A', it)}] ${it.headline} (${it.source},${when})\n`;
+        if (it.desc) context += `  Chapô : ${it.desc}\n`;
+        if (it.facts) context += `  Article : ${it.facts}\n`;
+        if (it.sources.length > 0) context += `  Aussi couvert par : ${it.sources.join(', ')}\n`;
       }
-      let extras = 0;
-      for (const extraTitle of corrobByCat[i]) {
-        const key = extraTitle.toLowerCase().substring(0, 45);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        context += `  • Corroboration presse : ${extraTitle}\n`;
-        if (++extras >= 4) break;
+      const shownOthers = others.slice(0, chosen.length > 0 ? 3 : 4);
+      if (shownOthers.length > 0) {
+        context += chosen.length > 0 ? '  Autres titres du jour (pour situer l’importance) :\n' : '';
+        for (const g of shownOthers) {
+          context += `${chosen.length > 0 ? '  ' : ''}- [${newRef('G', g)}] ${g.headline} (source : ${g.source})${g.desc ? ` — ${g.desc}` : ''}\n`;
+        }
       }
 
-      fallbackCategories.push({
-        name: cat.name,
-        items: items.slice(0, 2).map((it) => ({
-          headline: Utils.sanitizeText(it.headline),
-          summary: Utils.sanitizeText(`Selon ${it.source}.`),
-          url: it.url
-        }))
-      });
+      const fallbackItems = chosen.length > 0
+        ? chosen.map((it) => ({ headline: Utils.sanitizeText(it.headline), summary: Utils.sanitizeText(it.desc || `Selon ${it.source}.`), url: it.url, source: it.source }))
+        : others.slice(0, 2).map((g) => ({ headline: Utils.sanitizeText(g.headline), summary: Utils.sanitizeText(`Selon ${g.source}.`), url: g.url, source: g.source }));
+      fallbackCategories.push({ name: cat.name, items: fallbackItems });
     });
 
-    return { context, fallbackCategories };
+    return { context, fallbackCategories, refs };
   };
 
   /**
-   * Point d'entrée : collecte HugoDécrypte + Google Actualités en parallèle.
-   * @returns {{rawContext: string, hugoEpisode: Object, fallbackCategories: Array<Object>}}
+   * Point d'entrée : collecte HugoDécrypte + Google Actualités + presse en parallèle.
+   * @returns {{rawContext: string, hugoEpisode: Object, fallbackCategories: Array<Object>, refs: Object}}
    */
   const fetchDailyNewsData = () => {
     const categories = getCategories();
     const feedMappings = [];
     categories.forEach((cat, catIndex) => {
-      cat.rssUrls.forEach((url) => feedMappings.push({ catIndex, url }));
+      cat.pressUrls.forEach((url) => feedMappings.push({ catIndex, url, kind: 'press' }));
+      cat.rssUrls.forEach((url) => feedMappings.push({ catIndex, url, kind: 'google' }));
     });
 
     const responses = Utils.fetchUrlsSafely([
       { url: Config.NEWS_SOURCES.HUGO_YOUTUBE_FEED },
       { url: Config.NEWS_SOURCES.HUGO_CHANNEL_VIDEOS_URL, headers: YOUTUBE_HEADERS },
-      ...feedMappings.map((m) => ({ url: m.url }))
+      ...feedMappings.map((m) => (m.kind === 'press' ? { url: m.url, headers: BROWSER_HEADERS } : { url: m.url }))
     ]);
 
     let hugo;
@@ -630,9 +812,9 @@ const NewsService = (() => {
       hugo = buildUnavailableHugo();
     }
 
-    let complement = { context: '', fallbackCategories: [] };
+    let complement = { context: '', fallbackCategories: [], refs: {} };
     try {
-      complement = buildGoogleNewsComplement(categories, feedMappings, responses.slice(2));
+      complement = buildGoogleNewsComplement(categories, feedMappings, responses.slice(2), hugo.episode);
     } catch (e) {
       console.warn(`Google Actualités : erreur de lecture — ${e.message}`);
     }
@@ -640,7 +822,8 @@ const NewsService = (() => {
     return {
       rawContext: `${hugo.context}${complement.context}`,
       hugoEpisode: hugo.episode,
-      fallbackCategories: complement.fallbackCategories
+      fallbackCategories: complement.fallbackCategories,
+      refs: complement.refs
     };
   };
 
@@ -668,6 +851,7 @@ const NewsService = (() => {
 
   return {
     fetchDailyNewsData,
+    rememberTopics,
     checkHugoFeeds
   };
 })();

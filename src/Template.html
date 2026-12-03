@@ -489,7 +489,7 @@
                  var nItem = nCat.items[ni];
             ?>
             <li style="margin-bottom: 6px; font-size: 13px; line-height: 1.5; color: #4B5563;">
-              <strong><?!= Utils.formatSummaryHtml(nItem.headline) ?> :</strong> <?!= Utils.formatSummaryHtml(nItem.summary) ?>
+              <strong><?!= Utils.formatSummaryHtml(nItem.headline) ?> :</strong> <?!= Utils.formatSummaryHtml(nItem.summary) ?><? if (nItem.url) { ?> <a href="<?= nItem.url ?>" target="_blank" rel="noopener noreferrer" style="color: #6B7280; font-size: 11.5px; text-decoration: none; white-space: nowrap;">(lire l’article<? if (nItem.source) { ?> &mdash; <?= nItem.source ?><? } ?>)</a><? } ?>
             </li>
             <? } ?>
           </ul>
