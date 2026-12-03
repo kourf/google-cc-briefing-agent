@@ -459,9 +459,16 @@ const BriefingService = (() => {
       lines.push('=== DOSSIERS URGENTS EN COURS ===');
       if (data.urgentFiles.newCount > 0) lines.push(`${data.urgentFiles.newCount} dossier(s) ont bougé depuis le dernier briefing.`);
       lines.push(`${data.urgentFiles.total} mail(s) rangé(s) dans « ${data.urgentFiles.label} ». Quand un dossier est réglé, retirez ce libellé dans Gmail.`);
+      lines.push('Des nouvelles d’un dossier ? Envoyez-vous un e-mail avec pour objet « Suivi : Huissier » (ou Qonto, Urssaf, Impôts…) et racontez ce que vous avez fait.');
+      for (const n of data.urgentFiles.unmatchedNotes || []) {
+        lines.push(`Votre note « Suivi : ${n.dossier} » du ${n.day} ne correspond à aucun dossier : renvoyez-la avec le nom de l’organisme dans l’objet.`);
+      }
       for (const f of data.urgentFiles.files) {
         const unread = f.unread > 0 ? `, ${f.unread} non lu(s)` : '';
         lines.push(`• [${f.levelLabel.toUpperCase()}]${f.isNew ? ' [NOUVEAU]' : ''} ${f.sender} — ${f.count} mail(s)${unread}, dernier ${f.ageLabel} (${f.lastDateFormatted})`);
+        if (f.lastNote) {
+          lines.push(`  Votre note du ${f.lastNote.day} : « ${f.lastNote.text} » — ${f.lastNote.taken ? 'prise en compte.' : 'sera prise en compte à la prochaine analyse (toutes les 2 heures).'}`);
+        }
         if (f.changement) lines.push(`  Ce qui a changé : ${f.changement}`);
         if (f.etat) lines.push(`  Où on en est : ${f.etat}${f.montant ? ` (reste dû : ${f.montant})` : ''}`);
         else lines.push(`  « ${f.subject} »`);

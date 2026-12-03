@@ -117,6 +117,68 @@ const GmailService = (() => {
   };
 
   /**
+   * Objet d'un e-mail de suivi envoyé par l'utilisateur, ex. « Suivi : Huissier ».
+   * Le texte du mail donne des nouvelles du dossier (virement fait, appel passé…) : il n'est pas résumé
+   * comme un e-mail reçu, il met à jour le dossier urgent correspondant.
+   */
+  const FOLLOW_UP_SUBJECT = /^\s*suivi\s*(?:[:：-]\s*|\s+)([^:\s].{0,59}?)\s*[.!]*\s*$/i;
+
+  /** Ancienneté maximale d'une note de suivi prise en compte (jours). */
+  const FOLLOW_UP_MAX_AGE_DAYS = 120;
+  /** Longueur maximale d'une note de suivi. */
+  const FOLLOW_UP_MAX_CHARS = 600;
+
+  /**
+   * Texte utile d'une note : sans la signature (« -- », « Envoyé de mon iPhone ») ni un message cité.
+   * @param {string} body
+   * @returns {string}
+   */
+  const cleanNoteBody = (body) => {
+    const lines = [];
+    for (const line of String(body || '').replace(/\r\n?/g, '\n').split('\n')) {
+      if (/^\s*(?:--\s*$|>|envoy[ée] (?:de|depuis) mon|sent from my|le .{4,80} a [ée]crit\s*:|on .{4,80} wrote\s*:)/i.test(line)) break;
+      lines.push(line);
+    }
+    const text = Utils.sanitizeText(lines.join(' ').replace(/\s+/g, ' ')).trim();
+    return text.length > FOLLOW_UP_MAX_CHARS ? `${text.slice(0, FOLLOW_UP_MAX_CHARS)}…` : text;
+  };
+
+  /**
+   * Notes de suivi des dossiers : e-mails « Suivi : Dossier » envoyés depuis l'un des comptes de
+   * l'utilisateur, du plus ancien au plus récent. Lecture seule, non bloquant.
+   *
+   * @returns {Array<{id: string, dossier: string, note: string, date: Date}>}
+   */
+  const findFollowUpNotes = () => {
+    try {
+      const own = Config.KNOWN_ACCOUNTS.map((a) => a.email.toLowerCase());
+      const threads = GmailApp.search(`subject:suivi newer_than:${FOLLOW_UP_MAX_AGE_DAYS}d -in:trash -in:spam`, 0, 40) || [];
+      const notes = [];
+      const seen = new Set();
+      for (const messages of threads.length ? GmailApp.getMessagesForThreads(threads) : []) {
+        for (const msg of messages || []) {
+          const match = String(msg.getSubject() || '').match(FOLLOW_UP_SUBJECT);
+          if (!match || seen.has(msg.getId()) || !own.includes(senderAddress(msg.getFrom()))) continue;
+          let body = '';
+          try {
+            body = msg.getPlainBody() || '';
+          } catch {}
+          const note = cleanNoteBody(body);
+          if (note.length < 3) continue;
+          seen.add(msg.getId());
+          notes.push({ id: msg.getId(), dossier: Utils.sanitizeText(match[1]), note, date: msg.getDate() });
+        }
+      }
+      notes.sort((a, b) => a.date.getTime() - b.date.getTime());
+      if (notes.length > 0) console.log(`Notes de suivi : ${notes.length} trouvée(s).`);
+      return notes;
+    } catch (error) {
+      console.warn(`Notes de suivi illisibles : ${error.message}`);
+      return [];
+    }
+  };
+
+  /**
    * Organisme d'une adresse : domaine sans sous-domaine technique
    * (« cio35236.qonto.com » -> « qonto.com », « dgfip.finances.gouv.fr » -> « finances.gouv.fr »).
    * @param {string} address
@@ -335,6 +397,7 @@ const GmailService = (() => {
         const subjectRaw = msg.getSubject() || '(Sans objet)';
         if (fromRaw.includes('calendar-notification@google.com') || /agenda quotidien|Mon Briefing Quotidien/i.test(subjectRaw)) continue;
         if (POSITION_SUBJECT.test(subjectRaw)) continue; // réglage de la ville météo, pas un e-mail à résumer
+        if (FOLLOW_UP_SUBJECT.test(subjectRaw)) continue; // note de suivi d'un dossier, pas un e-mail à résumer
 
         seenMessageIds.add(msgId);
         rawMessages.push({
@@ -408,6 +471,7 @@ const GmailService = (() => {
   return {
     fetchUnreadEmails,
     findDeclaredPosition,
+    findFollowUpNotes,
     getUrgentFiles
   };
 })();

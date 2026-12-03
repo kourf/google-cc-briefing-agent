@@ -167,7 +167,13 @@
       <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 10px;">
         <?= data.urgentFiles.total ?> mail<?= data.urgentFiles.total > 1 ? 's' : '' ?> rangé<?= data.urgentFiles.total > 1 ? 's' : '' ?> dans « <?= data.urgentFiles.label ?> », relus chaque matin (PDF joints compris). Quand un dossier est réglé, retirez ce libellé dans Gmail : il disparaîtra du briefing suivant.
+        <br>Des nouvelles d’un dossier (appel, virement, rendez-vous) ? Envoyez-vous un e-mail avec pour objet « Suivi : Huissier » (ou Qonto, Urssaf, Impôts…) et racontez ce que vous avez fait dans le texte.
       </div>
+      <? if (data.urgentFiles.unmatchedNotes && data.urgentFiles.unmatchedNotes.length > 0) { ?>
+      <div style="font-size: 12px; color: #B45309; margin-bottom: 10px;">
+        <? for (var un = 0; un < data.urgentFiles.unmatchedNotes.length; un++) { var unn = data.urgentFiles.unmatchedNotes[un]; ?>Votre note « Suivi : <?= unn.dossier ?> » du <?= unn.day ?> ne correspond à aucun dossier : renvoyez-la avec le nom de l’organisme dans l’objet (ex. « Suivi : Qonto »).<br><? } ?>
+      </div>
+      <? } ?>
       <? for (var uf = 0; uf < data.urgentFiles.files.length; uf++) {
            var file = data.urgentFiles.files[uf];
            var ls = file.levelStyle;
@@ -178,6 +184,9 @@
           <strong><?= file.sender ?></strong>
           <span style="color: #6B7280; font-size: 12px;">&mdash; <?= file.count ?> mail<?= file.count > 1 ? 's' : '' ?>, dernier <?= file.ageLabel ?> (<?= file.lastDateFormatted ?>)<? if (file.unread > 0) { ?>, <?= file.unread ?> non lu<?= file.unread > 1 ? 's' : '' ?><? } ?></span>
         </div>
+        <? if (file.lastNote) { ?>
+        <div style="font-size: 12.5px; color: #1E3A8A; margin-top: 4px; padding: 4px 8px; background-color: #EFF6FF; border-radius: 4px;"><strong>Votre note du <?= file.lastNote.day ?> :</strong> « <?= file.lastNote.text ?> » <span style="font-size: 11.5px; color: #6B7280;">&mdash; <?= file.lastNote.taken ? 'prise en compte ci-dessous.' : 'sera prise en compte à la prochaine analyse (toutes les 2 heures).' ?></span></div>
+        <? } ?>
         <? if (file.changement) { ?>
         <div style="font-size: 12.5px; color: #5B21B6; margin-top: 4px;"><strong>Ce qui a changé :</strong> <?= file.changement ?></div>
         <? } ?>

@@ -735,7 +735,7 @@ const GeminiService = (() => {
     'Pour CHAQUE dossier fourni (identifié par "key"), lis tous ses mails ET les PDF joints qui portent sa clé, puis dis où en est le dossier.',
     'Règles :',
     '- Français très simple, phrases courtes, aucun jargon (si un mot juridique est indispensable, explique-le entre parenthèses).',
-    '- Uniquement des faits écrits noir sur blanc dans les mails ou les PDF. N’ajoute aucune conséquence ni supposition (les mots « bloqué », « clôturé », « payé », « annulé » sont interdits s’ils ne figurent pas tels quels dans un mail ou un PDF ; une menace comme « pourra clôturer » reste une menace). Montants exacts avec « € », dates exactes.',
+    '- Uniquement des faits écrits noir sur blanc dans les mails, les PDF ou les notes de suivi. N’ajoute aucune conséquence ni supposition (les mots « bloqué », « clôturé », « payé », « annulé » sont interdits s’ils ne figurent pas tels quels dans un mail, un PDF ou une note de suivi ; une menace comme « pourra clôturer » reste une menace). Montants exacts avec « € », dates exactes.',
     '- Un dossier ne concerne que son organisme : ne mélange pas deux dettes différentes (ex. une saisie des impôts reçue via la banque reste une dette envers les impôts, pas envers la banque ; dis-le clairement).',
     '- "etat" : 1 à 2 phrases sur la situation actuelle du dossier (la plus récente, pas l’historique complet).',
     '- "prochaineAction" : ce que Kouroufia doit faire maintenant, concrètement (qui contacter, quoi payer, quoi envoyer). Si rien : « Rien à faire pour l’instant ».',
@@ -743,6 +743,15 @@ const GeminiService = (() => {
     '- "montant" : somme encore due (ex. « 1 161,20 € »), sinon chaîne vide.',
     '- "niveau" : "urgent" (paiement ou réponse exigé, poursuites, saisie, échéance proche), "a_surveiller" (risque ou relance sans date proche), "en_attente" (vous attendez une réponse, rien à faire), "regle" (dette payée ou annulée, dossier clos).',
     '- "changement" : ce que le mail ou le courrier le plus récent apporte de nouveau par rapport à "etatPrecedent" (1 phrase). Si "etatPrecedent" est vide : chaîne vide.',
+    '',
+    'NOTES DE SUIVI ("notesDeSuivi", écrites par Kouroufia en personne, datées) :',
+    '- Elles racontent ce qui s’est passé hors des mails (appel passé, virement fait, rendez-vous, courrier posté, accord obtenu au téléphone). Elles font foi : tiens-en compte dans "etat", "prochaineAction", "echeance", "niveau", "etapes" et "brouillon".',
+    '- Compare les dates : une note plus récente que le dernier mail l’emporte sur ce mail ; un mail plus récent que la note l’emporte sur la note.',
+    '- Si une note dit qu’une action est faite (ex. « virement de 150 € fait le 28/11 »), ne la redemande pas : passe à l’étape suivante (attendre la confirmation, prochaine mensualité avec sa date, garder la preuve…). Une mensualité payée n’efface pas la dette : "montant" = reste dû seulement s’il est écrit ou se déduit sans doute possible d’un montant écrit.',
+    '- "niveau" = "regle" seulement si la note ou un mail dit clairement que tout est terminé ou payé en totalité. « J’ai appelé » ou « j’ai envoyé le mail » veut dire "en_attente" (vous attendez une réponse), pas "regle".',
+    '- Ne renforce jamais une note (« j’ai appelé » ne veut pas dire « c’est accepté ») et n’invente aucune suite.',
+    '- "changement" : si la note la plus récente est plus récente que le dernier mail, résume ce qu’elle apporte (ex. « Vous avez fait le virement de 150 € le 28/11 »).',
+    '- Brouillon : il peut s’appuyer sur une note (ex. « Suite à notre échange téléphonique du 25/11 »), sans rien ajouter qui n’y soit pas écrit.',
     '',
     'ACCOMPAGNEMENT (aider Kouroufia à conclure le dossier facilement) :',
     '- "contacts" : 0 à 2 personnes ou services à joindre pour CE dossier (ex. le gestionnaire nommé dans le courrier). Coordonnées recopiées EXACTEMENT telles qu’écrites dans les mails ("texte", "telephonesDuMail", "emailsDuMail") ou les PDF : "nom", "role" (ex. « gestionnaire du dossier »), "telephone", "horaires", "email", "adresse" (adresse postale complète), "site". Champ vide si l’information n’est pas écrite : n’invente ni ne devine JAMAIS un numéro, une adresse ou un horaire. N’y mets pas les adresses « noreply » ni le "contactOfficiel" (déjà connu).',
@@ -863,6 +872,7 @@ const GeminiService = (() => {
         ? { nom: d.official.name, telephone: d.official.phone, horaires: d.official.hours, email: d.official.email || '', enLigne: d.official.online || '' }
         : null,
       mails: d.messages,
+      notesDeSuivi: d.notes || [],
       pdfJoints: d.pdfs.map((p) => `${p.name} (reçu le ${p.date})`)
     }));
     const parts = [{ text: `${buildUrgentFilesPrompt(todayIso)}\n\nDossiers :\n${JSON.stringify(summary)}` }];

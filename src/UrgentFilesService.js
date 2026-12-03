@@ -254,6 +254,67 @@ const UrgentFilesService = (() => {
     return out.length >= 10 ? out : text;
   };
 
+  /** Mots sans valeur pour reconnaître un dossier dans l'objet « Suivi : … ». */
+  const NOTE_STOPWORDS = new Set(['dossier', 'dossiers', 'pour', 'avec', 'les', 'des', 'mon', 'mes', 'une', 'sur', 'chez', 'aupres', 'suivi']);
+  /** Autres façons de nommer un organisme dans une note (« Suivi : Impôts » -> dossier des Finances publiques). */
+  const NOTE_SYNONYMS = Object.freeze({
+    commissaire: 'huissier',
+    huissiers: 'huissier',
+    impot: 'impots',
+    fisc: 'impots',
+    dgfip: 'impots',
+    finances: 'impots',
+    tresor: 'impots'
+  });
+  /** Une note qui ne correspond à aucun dossier est signalée pendant ce nombre de jours. */
+  const UNMATCHED_NOTE_DAYS = 3;
+  /** Notes transmises à l'IA par dossier (les plus récentes). */
+  const NOTES_PER_FILE = 5;
+
+  /** Minuscules sans accents. */
+  const plain = (text) => String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  /**
+   * Relie chaque note « Suivi : … » au dossier dont le nom ressemble le plus à son objet
+   * (organisme, expéditeur, objet du mail, nom officiel).
+   *
+   * @param {Array<Object>} files - Dossiers de GmailService.getUrgentFiles().
+   * @param {Array<{id: string, dossier: string, note: string, date: Date}>} notes
+   * @returns {{byKey: Object<string, Array<Object>>, unmatched: Array<Object>}}
+   */
+  const attachNotes = (files, notes) => {
+    const byKey = {};
+    const unmatched = [];
+    const haystacks = files.map((f) => {
+      const official = OfficialContacts.forKey(f.key);
+      return plain(`${f.key} ${f.sender} ${f.subject} ${official ? official.name : ''}`);
+    });
+    for (const note of notes || []) {
+      const words = plain(note.dossier)
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !NOTE_STOPWORDS.has(w))
+        .map((w) => NOTE_SYNONYMS[w] || w);
+      let best = -1;
+      let bestScore = 0;
+      haystacks.forEach((hay, i) => {
+        const score = words.filter((w) => hay.includes(w)).length;
+        if (score > bestScore) {
+          best = i;
+          bestScore = score;
+        }
+      });
+      if (best < 0) unmatched.push(note);
+      else (byKey[files[best].key] = byKey[files[best].key] || []).push(note);
+    }
+    Object.keys(byKey).forEach((k) => {
+      byKey[k] = byKey[k].slice(-NOTES_PER_FILE);
+    });
+    return { byKey, unmatched };
+  };
+
+  /** Date courte d'une note (JJ/MM). */
+  const noteDay = (date) => Utilities.formatDate(date, Config.DEFAULTS.TIMEZONE, 'dd/MM');
+
   /**
    * Enrichit les dossiers urgents (analyse IA + mémoire + alertes) et les trie par priorité.
    *
@@ -271,11 +332,19 @@ const UrgentFilesService = (() => {
     const props = PropertiesService.getScriptProperties();
     const now = Date.now();
 
-    // 1. Mémoire : quels dossiers ont reçu un nouveau mail depuis la dernière analyse ?
-    const states = urgent.files.map((file) => {
+    // 0. Notes de suivi (« Suivi : Huissier ») : chacune est reliée à son dossier.
+    const { byKey: notesByKey, unmatched } = attachNotes(urgent.files, GmailService.findFollowUpNotes());
+
+    // 1. Mémoire : quels dossiers ont reçu un nouveau mail (ou une nouvelle note) depuis la dernière analyse ?
+    const states = urgent.files.map((raw) => {
+      const notes = notesByKey[raw.key] || [];
+      // Une nouvelle note change l'empreinte du dossier : il est réanalysé comme pour un nouveau mail.
+      const file = notes.length > 0
+        ? Object.assign({}, raw, { fingerprint: `${raw.fingerprint}|notes:${notes.map((n) => n.id).join(',')}` })
+        : raw;
       const cache = readCache(props, file.key);
       const changed = !cache || cache.fingerprint !== file.fingerprint || cache.version !== ANALYSIS_VERSION;
-      return { file, cache, changed };
+      return { file, cache, changed, notes };
     });
 
     // 2. Analyse IA, uniquement pour les dossiers qui ont bougé (un seul appel, PDF compris).
@@ -292,15 +361,21 @@ const UrgentFilesService = (() => {
             messages: context.messages,
             pdfs: context.pdfs,
             addresses: context.addresses || [],
-            official: OfficialContacts.forKey(s.file.key)
+            official: OfficialContacts.forKey(s.file.key),
+            notes: s.notes.map((n) => ({
+              date: Utilities.formatDate(n.date, Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+              note: n.note
+            }))
           };
         });
         analyses = GeminiService.analyzeUrgentFiles(dossiers) || {};
         for (const d of dossiers) {
           const a = analyses[d.key];
           if (!a) continue;
+          // Vos notes de suivi comptent comme source : « virement payé » écrit dans une note est un fait.
           const source = d.messages
             .map((m) => `${m.objet} ${m.texte} ${(m.telephonesDuMail || []).join(' ')} ${(m.emailsDuMail || []).join(' ')}`)
+            .concat(d.notes.map((n) => n.note))
             .join(' ')
             .toLowerCase();
           // Garde-fou des coordonnées et du destinataire (jamais un numéro ou une adresse inventés).
@@ -320,11 +395,13 @@ const UrgentFilesService = (() => {
     }
 
     // 3. Fusion, mise à jour de la mémoire et calcul des alertes.
-    const files = states.map(({ file, cache, changed }) => {
+    const files = states.map(({ file, cache, notes }) => {
       const fresh = analyses[file.key] || null;
       let analysis = fresh || (cache && cache.analysis) || null;
       // Nouveau mail pas encore analysé (une simple mise à jour des consignes ne compte pas).
-      const stale = Boolean(!fresh && analysis && cache && cache.fingerprint !== file.fingerprint);
+      // (Une note pas encore analysée est signalée à part, avec la note elle-même.)
+      const mailPart = (fp) => String(fp || '').split('|notes:')[0];
+      const stale = Boolean(!fresh && analysis && cache && mailPart(cache.fingerprint) !== mailPart(file.fingerprint));
       // Moment où le dernier mail du dossier a été vu pour la première fois par l'assistant :
       // - même mail que dans la mémoire : date déjà notée ;
       // - mémoire à jour mais mail différent : un nouveau mail vient d'arriver, donc maintenant ;
@@ -402,6 +479,14 @@ const UrgentFilesService = (() => {
         changement: isNew && analysis ? analysis.changement : '',
         deadline,
         lastTime,
+        // Dernière note de suivi, et si l'analyse affichée en tient déjà compte.
+        lastNote: notes.length > 0
+          ? {
+              day: noteDay(notes[notes.length - 1].date),
+              text: notes[notes.length - 1].note,
+              taken: Boolean(fresh) || Boolean(cache && cache.fingerprint === file.fingerprint)
+            }
+          : null,
         help: level === 'regle' ? null : buildHelp(analysis, OfficialContacts.forKey(file.key), visibleDraft)
       });
       delete view.loadContext;
@@ -415,7 +500,12 @@ const UrgentFilesService = (() => {
 
     const newCount = files.filter((f) => f.isNew).length;
     const urgentCount = files.filter((f) => f.level === 'urgent').length;
-    return Object.assign({}, urgent, { files, newCount, urgentCount });
+    // Notes récentes qu'aucun dossier ne reconnaît : signalées pour que vous corrigiez l'objet.
+    const unmatchedNotes = unmatched
+      .filter((n) => now - n.date.getTime() < UNMATCHED_NOTE_DAYS * 24 * 3600 * 1000)
+      .map((n) => ({ day: noteDay(n.date), dossier: n.dossier }));
+    if (unmatched.length > 0) console.log(`Notes de suivi sans dossier : ${unmatched.map((n) => n.dossier).join(', ')}`);
+    return Object.assign({}, urgent, { files, newCount, urgentCount, unmatchedNotes });
   };
 
   return {
