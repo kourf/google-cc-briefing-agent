@@ -31,6 +31,18 @@
 
     <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;">
 
+    <!-- 00. L'ESSENTIEL EN 30 SECONDES (À LIRE SUR TÉLÉPHONE AVANT TOUT LE RESTE) -->
+    <? if (data.essentials && data.essentials.length > 0) { ?>
+    <div style="margin-bottom: 20px; padding: 12px 14px; background-color: #111827; border-radius: 10px;">
+      <div style="font-size: 14px; font-weight: 800; color: #FFFFFF; margin-bottom: 6px;">L’essentiel en 30 secondes</div>
+      <ul style="margin: 0; padding-left: 18px;">
+        <? for (var es = 0; es < data.essentials.length; es++) { ?>
+        <li style="font-size: 13px; line-height: 1.5; color: #F9FAFB; margin-bottom: 3px;"><?= data.essentials[es] ?></li>
+        <? } ?>
+      </ul>
+    </div>
+    <? } ?>
+
     <!-- 0. RENDEZ-VOUS HEBDOMADAIRE : VENDREDI (BILAN) / DIMANCHE (SEMAINE À VENIR) -->
     <? if (data.weeklyReview) {
          var wr = data.weeklyReview;
@@ -299,6 +311,23 @@
     <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;">
     <? } ?>
 
+    <!-- 1 quater. SUIVI DE VOS CANDIDATURES (RÉPONSES ET RELANCES APRÈS 7 JOURS) -->
+    <? var ja = data.applications; if (ja && (ja.newAnswers.length > 0 || ja.toRelance.length > 0 || ja.interviews.length > 0)) { ?>
+    <div style="margin-bottom: 20px;">
+      <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px;">Suivi de vos candidatures</div>
+      <div style="font-size: 12px; color: #6B7280; margin-bottom: 8px;"><?= ja.total ?> candidature<?= ja.total > 1 ? 's' : '' ?> repérée<?= ja.total > 1 ? 's' : '' ?> sur 60 jours<? if (ja.swissCount > 0) { ?> (dont <?= ja.swissCount ?> en Suisse)<? } ?> &bull; <?= ja.waiting ?> en attente &bull; <?= ja.interviews.length ?> entretien<?= ja.interviews.length > 1 ? 's' : '' ?> &bull; <?= ja.refusals ?> réponse<?= ja.refusals > 1 ? 's' : '' ?> négative<?= ja.refusals > 1 ? 's' : '' ?></div>
+      <ul style="margin: 0; padding-left: 18px;">
+        <? for (var na = 0; na < ja.newAnswers.length; na++) { var ans = ja.newAnswers[na]; ?>
+        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: <?= ans.status === 'refus' ? '#6B7280' : '#047857' ?>;"><?= ans.statusLabel ?></strong> &mdash; <?= ans.company ?> (« <?= ans.subject ?> »), le <?= ans.answeredDay ?> <a href="<?= ans.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;">voir</a></li>
+        <? } ?>
+        <? for (var tr = 0; tr < ja.toRelance.length; tr++) { var rel = ja.toRelance[tr]; ?>
+        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #B45309;">À relancer</strong> &mdash; <?= rel.company ?><? if (rel.swiss) { ?> (Suisse)<? } ?> : « <?= rel.subject ?> », envoyée il y a <?= rel.days ?> jours sans réponse. <? if (rel.hasDraft) { ?><span style="color: #047857;">Mail de relance prêt dans vos Brouillons Gmail : relisez-le, puis envoyez-le vous-même.</span><? } ?></li>
+        <? } ?>
+      </ul>
+    </div>
+    <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;">
+    <? } ?>
+
     <!-- 2. POUR INFORMATION (RÉCAPITULATIF DES E-MAILS REÇUS NON LUS) -->
     <? if ((data.sortedInfoGroups && data.sortedInfoGroups.length > 0) || data.lowPriority.total > 0) { ?>
     <div style="margin-bottom: 20px;">
@@ -409,6 +438,23 @@
       <? } ?>
     </div>
 
+    <!-- 3 bis. PRÉPARER VOS RENDEZ-VOUS (MAILS LIÉS ET DOCUMENTS) -->
+    <? if (data.meetingPrep && data.meetingPrep.length > 0) { ?>
+    <div style="margin: 14px 0 20px 0; padding: 10px 12px; background-color: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 8px;">
+      <div style="font-size: 13.5px; font-weight: 700; color: #166534; margin-bottom: 6px;">Préparer vos rendez-vous</div>
+      <? for (var mp = 0; mp < data.meetingPrep.length; mp++) { var prep = data.meetingPrep[mp]; ?>
+      <div style="font-size: 12.5px; color: #111827; margin-bottom: 8px;">
+        <strong><?= prep.time ?> &mdash; <?= prep.title ?></strong><? if (prep.location) { ?> <span style="color: #6B7280;">(<?= prep.location ?>)</span><? } ?>
+        <ul style="margin: 3px 0 0 0; padding-left: 18px;">
+          <? for (var pm = 0; pm < prep.mails.length; pm++) { var rm = prep.mails[pm]; ?>
+          <li style="color: #374151; margin-bottom: 2px;">Mail du <?= rm.day ?> de <?= rm.from ?> : <a href="<?= rm.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;">« <?= rm.subject ?> »</a><? if (rm.attachments.length > 0) { ?><br><span style="color: #166534;">Document<?= rm.attachments.length > 1 ? 's' : '' ?> à avoir sous la main : <?= rm.attachments.join(', ') ?></span><? } ?></li>
+          <? } ?>
+        </ul>
+      </div>
+      <? } ?>
+    </div>
+    <? } ?>
+
     <!-- 4. MÉTÉO & CONSEIL VESTIMENTAIRE -->
     <? if (data.weatherAdviceHtml) { ?>
     <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;">
@@ -498,6 +544,41 @@
       </ul>
       <? } ?>
 
+    </div>
+    <? } ?>
+
+    <!-- 5 bis. VIDÉOS SUIVIES (IDRISS ABERKANE, FINARY, RACHEL FINANCE, ROMÉO BACH…) -->
+    <? if (data.videos && data.videos.length > 0) { ?>
+    <hr style="border: 0; border-top: 1px solid #E5E7EB; margin: 20px 0;">
+    <div style="margin-bottom: 20px;">
+      <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px;">Vidéos suivies</div>
+      <div style="font-size: 12px; color: #6B7280; margin-bottom: 10px;">Les nouvelles vidéos de vos chaînes, résumées. Les avis sont ceux de leurs auteurs.</div>
+      <? for (var vg = 0; vg < data.videos.length; vg++) { var vgroup = data.videos[vg]; ?>
+      <div style="font-size: 13.5px; font-weight: 700; color: #1E3A8A; margin: 10px 0 6px 0;"><?= vgroup.rubric ?></div>
+      <? for (var ve = 0; ve < vgroup.entries.length; ve++) { var vid = vgroup.entries[ve]; var a = vid.analysis; ?>
+      <div style="margin-bottom: 10px; padding: 10px 12px; border: 1px solid #E5E7EB; border-left: 4px solid #1E3A8A; border-radius: 6px;">
+        <div style="font-size: 12.5px; color: #111827; margin-bottom: 3px;"><strong><?= vid.name ?></strong>
+          <? for (var vi = 0; vi < vid.items.length; vi++) { var it = vid.items[vi]; ?><br><a href="<?= it.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none; font-weight: 600;">« <?= it.title ?> »</a> <span style="color: #6B7280; font-size: 11.5px;">(<?= it.publishedLabel ?>, <?= it.durationLabel ?>)</span><? } ?>
+        </div>
+        <div style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><?= a.sujet ?></div>
+        <ul style="margin: 0 0 4px 0; padding-left: 18px;">
+          <? for (var vd = 0; vd < a.idees.length; vd++) { ?><li style="font-size: 12.5px; line-height: 1.5; color: #374151; margin-bottom: 2px;"><?= a.idees[vd] ?></li><? } ?>
+        </ul>
+        <? if (a.chiffres.length > 0) { ?><div style="font-size: 12px; color: #4B5563; margin-bottom: 3px;"><strong>Chiffres cités :</strong> <?= a.chiffres.join(' ; ') ?></div><? } ?>
+        <? if (a.aRetenir) { ?><div style="font-size: 12.5px; color: #111827;"><strong>À retenir :</strong> <?= a.aRetenir ?></div><? } ?>
+        <? if (vid.mode !== 'video') { ?><div style="font-size: 11px; color: #9CA3AF; margin-top: 3px;">Résumé fait d’après le titre et la description : la vidéo elle-même n’a pas encore pu être analysée.</div><? } ?>
+        <? if (vgroup.isFinance || a.conseilFinancier) { ?><div style="font-size: 11px; color: #9CA3AF; margin-top: 3px;">Résumé des propos de l’auteur, pas un conseil d’investissement.</div><? } ?>
+      </div>
+      <? } ?>
+      <? } ?>
+    </div>
+    <? } ?>
+
+    <!-- 5 ter. VOS CONSIGNES ACTIVES (E-MAILS « CONSIGNE : … ») -->
+    <? if (data.instructions && data.instructions.length > 0) { ?>
+    <div style="margin: 0 0 20px 0; padding: 8px 12px; background-color: #F9FAFB; border: 1px dashed #D1D5DB; border-radius: 6px; font-size: 12px; color: #4B5563;">
+      <strong>Vos consignes actives (<?= data.instructions.length ?>) :</strong> <?= data.instructions.join(' ; ') ?>.
+      <br><span style="font-size: 11px; color: #9CA3AF;">Pour en annuler une, supprimez le mail « Consigne : … » correspondant.</span>
     </div>
     <? } ?>
 

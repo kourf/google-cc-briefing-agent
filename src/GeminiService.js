@@ -239,8 +239,29 @@ const GeminiService = (() => {
       `7. OFFRES D'EMPLOI (uniquement pour la catégorie '${C.JOBS}') : remplis "jobOffers" avec CHAQUE offre présente dans l'e-mail :`,
       '   "title" (intitulé du poste traduit en français, (m/w/d) -> (H/F)), "company" (entreprise qui recrute, vide si inconnue),',
       '   "location" (ville exacte, vide si inconnue) et "linkIndex" (numéro "n" de l\'offre dans "offresDetectees" si elle y figure, sinon 0).',
-      '   N\'invente jamais une offre, une entreprise ou une ville absentes de l\'e-mail.'
+      '   N\'invente jamais une offre, une entreprise ou une ville absentes de l\'e-mail.',
+      ...buildInstructionsBlock()
     ].join('\n');
+  };
+
+  /**
+   * Consignes permanentes envoyées par l'utilisateur (« Consigne : … ») : elles priment sur les
+   * règles générales de classement et de priorité, jamais sur l'exactitude des faits.
+   * Les consignes de chaînes YouTube (« chaîne @nom ») sont traitées par VideoDigestService.
+   * @returns {Array<string>}
+   */
+  const buildInstructionsBlock = () => {
+    let list = [];
+    try {
+      list = GmailService.findInstructions().filter((c) => !/cha[iî]ne\s+@/i.test(`${c.title} ${c.text}`));
+    } catch {}
+    if (list.length === 0) return [];
+    return [
+      '',
+      "8. CONSIGNES PERMANENTES DE L'UTILISATEUR (du plus ancien au plus récent ; en cas de contradiction, la plus récente l'emporte).",
+      "   Applique-les pour le classement, la priorité (actionRequired) et le ton des résumés. Elles ne permettent JAMAIS d'inventer un fait.",
+      ...list.map((c) => `   - (${Utilities.formatDate(c.date, Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy')}) ${c.title}${c.text ? ` : ${c.text.slice(0, 300)}` : ''}`)
+    ];
   };
 
   /**
@@ -953,6 +974,96 @@ const GeminiService = (() => {
     return map;
   };
 
+  // ---------------------------------------------------------------------------
+  // Vidéos suivies (Idriss Aberkane, Finary, Rachel Finance, Roméo Bach…)
+  // ---------------------------------------------------------------------------
+
+  /** Au-delà de cette durée, seule la première partie de la vidéo est analysée (quota et temps). */
+  const VIDEO_MAX_ANALYZED_SECONDS = 45 * 60;
+
+  const buildVideoPrompt = (channel, videos, fromVideo) => [
+    `Tu résumes pour Kouroufia ${videos.length > 1 ? 'les dernières courtes vidéos' : 'la dernière vidéo'} YouTube de « ${channel.name} » (rubrique ${channel.rubric}).`,
+    fromVideo
+      ? 'Base-toi UNIQUEMENT sur ce qui est dit et montré dans la ou les vidéos fournies, et sur leur description ci-dessous.'
+      : "La vidéo n'est pas accessible : base-toi UNIQUEMENT sur le titre et la description ci-dessous, sans rien ajouter.",
+    '',
+    'RÈGLES :',
+    `- Les opinions, analyses et prédictions sont celles de l'auteur : attribue-les toujours (« Selon ${channel.name}, … », « ${channel.name} estime que … »). Ne les présente JAMAIS comme des faits établis.`,
+    '- Lieux précis (ville exacte), personnes avec prénom, nom et fonction, sigles expliqués entre parenthèses.',
+    "- Chiffres toujours en chiffres (ex. 3 %, 1 200 €). N'invente aucun chiffre : recopie seulement ceux qui sont dits.",
+    "- Si un placement, un produit financier ou un achat est recommandé, écris-le comme une recommandation de l'auteur (« il conseille de … ») et mets \"conseilFinancier\" à true.",
+    '- Français simple, phrases courtes, aucun emoji, aucune entité HTML.',
+    '',
+    'CHAMPS :',
+    '- "sujet" : 1 phrase, de quoi parle la vidéo.',
+    "- \"idees\" : 3 à 5 idées principales, 1 à 2 phrases chacune, dans l'ordre de la vidéo.",
+    "- \"chiffres\" : 0 à 4 chiffres clés cités, chacun avec son contexte (ex. \"Dette publique : 3 300 milliards d'euros\").",
+    '- "aRetenir" : 1 phrase, ce que Kouroufia doit retenir.',
+    '',
+    ...videos.map((v, i) => `Vidéo ${i + 1} : « ${v.title} » (publiée le ${v.publishedLabel}, ${v.durationLabel})\nDescription : ${String(v.description || '').slice(0, 2500)}`)
+  ].join('\n');
+
+  const VIDEO_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      sujet: { type: 'STRING' },
+      idees: { type: 'ARRAY', items: { type: 'STRING' } },
+      chiffres: { type: 'ARRAY', items: { type: 'STRING' } },
+      aRetenir: { type: 'STRING' },
+      conseilFinancier: { type: 'BOOLEAN' }
+    },
+    required: ['sujet', 'idees', 'chiffres', 'aRetenir', 'conseilFinancier'],
+    propertyOrdering: ['sujet', 'idees', 'chiffres', 'aRetenir', 'conseilFinancier']
+  };
+
+  /**
+   * Résumé d'une vidéo (ou de quelques Shorts) d'une chaîne suivie. Gemini « regarde » la vidéo
+   * YouTube publique à partir de son lien (le son + une image toutes les 20 s, en basse résolution) ;
+   * si c'est impossible, le résumé est fait à partir du titre et de la description, et le signale.
+   *
+   * @param {Object} channel - Entrée de la liste des chaînes suivies.
+   * @param {Array<Object>} videos - { url, title, description, publishedLabel, durationLabel, seconds }.
+   * @param {{allowVideo: boolean}} options
+   * @returns {{analysis: Object, mode: string}|null} mode : « video » ou « description ».
+   */
+  const summarizeVideo = (channel, videos, options) => {
+    const config = { maxOutputTokens: 2048, responseMimeType: 'application/json', responseSchema: VIDEO_SCHEMA };
+    const clean = (parsed) => {
+      if (!parsed || typeof parsed !== 'object' || !parsed.sujet) return null;
+      return {
+        sujet: Utils.sanitizeText(parsed.sujet),
+        idees: cleanList(parsed.idees, 5),
+        chiffres: cleanList(parsed.chiffres, 4),
+        aRetenir: Utils.sanitizeText(parsed.aRetenir || ''),
+        conseilFinancier: Boolean(parsed.conseilFinancier)
+      };
+    };
+    if (options && options.allowVideo) {
+      const parts = videos.map((v) => {
+        // Lien YouTube public transmis tel quel (format officiel de l'API Gemini pour les vidéos YouTube).
+        const part = { fileData: { fileUri: v.url }, videoMetadata: { fps: 0.05 } };
+        if (v.seconds > VIDEO_MAX_ANALYZED_SECONDS) part.videoMetadata.endOffset = `${VIDEO_MAX_ANALYZED_SECONDS}s`;
+        return part;
+      });
+      parts.push({ text: buildVideoPrompt(channel, videos, true) });
+      const analysis = clean(parseJson(generate({
+        purpose: `vidéo ${channel.name}`,
+        prompt: parts,
+        generationConfig: Object.assign({ mediaResolution: 'MEDIA_RESOLUTION_LOW' }, config),
+        maxModels: 2,
+        minRemainingMs: 90000
+      })));
+      if (analysis) return { analysis, mode: 'video' };
+    }
+    const analysis = clean(parseJson(generate({
+      purpose: `vidéo ${channel.name} (description)`,
+      prompt: buildVideoPrompt(channel, videos, false),
+      generationConfig: config,
+      minRemainingMs: 30000
+    })));
+    return analysis ? { analysis, mode: 'description' } : null;
+  };
+
   /**
    * Teste la connexion au modèle principal (utilisé par diagnostiquerBriefing).
    * @returns {{ok: boolean, model: string, detail: string}}
@@ -975,6 +1086,7 @@ const GeminiService = (() => {
     generateWeatherAdvice,
     generateNewsDigest,
     analyzeUrgentFiles,
+    summarizeVideo,
     pingPrimaryModel
   };
 })();

@@ -179,6 +179,53 @@ const GmailService = (() => {
   };
 
   /**
+   * Objet d'une consigne envoyée par l'utilisateur à son assistant, ex. « Consigne : ne plus me montrer Vinted ».
+   * Une consigne reste active tant que le mail existe (moins d'un an) : pour l'annuler, on supprime le mail.
+   */
+  const INSTRUCTION_SUBJECT = /^\s*consignes?\s*(?:[:：-]\s*|\s+)(.{1,120}?)\s*$/i;
+  const INSTRUCTION_MAX_AGE_DAYS = 365;
+  const INSTRUCTION_MAX = 15;
+
+  /** Mails produits par l'assistant lui-même : jamais résumés comme des e-mails reçus. */
+  const OWN_REPORT_SUBJECT = /agenda quotidien|Mon Briefing Quotidien|Mon Débriefing du soir|^\s*Rappel\s*:\s*échéance|^\s*\[Diagnostic\]/i;
+
+  /**
+   * Consignes actives : e-mails « Consigne : … » envoyés depuis l'un des comptes de l'utilisateur,
+   * du plus ancien au plus récent. Lecture seule, non bloquant, lu une seule fois par exécution.
+   *
+   * @returns {Array<{id: string, title: string, text: string, date: Date}>}
+   */
+  let instructionsCache = null;
+  const findInstructions = () => {
+    if (instructionsCache) return instructionsCache;
+    try {
+      const own = Config.KNOWN_ACCOUNTS.map((a) => a.email.toLowerCase());
+      const threads = GmailApp.search(`subject:consigne newer_than:${INSTRUCTION_MAX_AGE_DAYS}d -in:trash -in:spam`, 0, 30) || [];
+      const list = [];
+      const seen = new Set();
+      for (const messages of threads.length ? GmailApp.getMessagesForThreads(threads) : []) {
+        for (const msg of messages || []) {
+          const match = String(msg.getSubject() || '').match(INSTRUCTION_SUBJECT);
+          if (!match || seen.has(msg.getId()) || !own.includes(senderAddress(msg.getFrom()))) continue;
+          seen.add(msg.getId());
+          let body = '';
+          try {
+            body = msg.getPlainBody() || '';
+          } catch {}
+          list.push({ id: msg.getId(), title: Utils.sanitizeText(match[1]), text: cleanNoteBody(body), date: msg.getDate() });
+        }
+      }
+      list.sort((a, b) => a.date.getTime() - b.date.getTime());
+      instructionsCache = list.slice(-INSTRUCTION_MAX);
+      if (list.length > 0) console.log(`Consignes : ${list.length} active(s).`);
+    } catch (error) {
+      console.warn(`Consignes illisibles : ${error.message}`);
+      instructionsCache = [];
+    }
+    return instructionsCache;
+  };
+
+  /**
    * Organisme d'une adresse : domaine sans sous-domaine technique
    * (« cio35236.qonto.com » -> « qonto.com », « dgfip.finances.gouv.fr » -> « finances.gouv.fr »).
    * @param {string} address
@@ -395,9 +442,10 @@ const GmailService = (() => {
 
         const fromRaw = msg.getFrom() || '';
         const subjectRaw = msg.getSubject() || '(Sans objet)';
-        if (fromRaw.includes('calendar-notification@google.com') || /agenda quotidien|Mon Briefing Quotidien/i.test(subjectRaw)) continue;
+        if (fromRaw.includes('calendar-notification@google.com') || OWN_REPORT_SUBJECT.test(subjectRaw)) continue;
         if (POSITION_SUBJECT.test(subjectRaw)) continue; // réglage de la ville météo, pas un e-mail à résumer
         if (FOLLOW_UP_SUBJECT.test(subjectRaw)) continue; // note de suivi d'un dossier, pas un e-mail à résumer
+        if (INSTRUCTION_SUBJECT.test(subjectRaw)) continue; // consigne pour l'assistant, pas un e-mail à résumer
 
         seenMessageIds.add(msgId);
         rawMessages.push({
@@ -472,6 +520,10 @@ const GmailService = (() => {
     fetchUnreadEmails,
     findDeclaredPosition,
     findFollowUpNotes,
-    getUrgentFiles
+    findInstructions,
+    getUrgentFiles,
+    senderAddress,
+    organisationOf,
+    OWN_REPORT_SUBJECT
   };
 })();

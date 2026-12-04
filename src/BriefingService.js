@@ -285,6 +285,67 @@ const BriefingService = (() => {
   };
 
   /**
+   * Exécute une étape facultative sans jamais bloquer le briefing.
+   * @param {string} label
+   * @param {Function} fn
+   * @param {*} fallback
+   * @returns {*}
+   */
+  const safely = (label, fn, fallback) => {
+    try {
+      const value = fn();
+      return value === undefined || value === null ? fallback : value;
+    } catch (e) {
+      console.warn(`${label} : ${e.message}`);
+      return fallback;
+    }
+  };
+
+  /**
+   * « L'essentiel en 30 secondes » : 5 lignes au plus, construites sans IA à partir du reste du
+   * briefing (donc toujours cohérentes avec lui).
+   * @returns {Array<string>}
+   */
+  const buildEssentials = ({ urgentItems, urgentFiles, agendaView, applications, videos }) => {
+    const lines = [];
+    const md = Utils.stripMarkdown;
+    if (urgentItems.length > 0) {
+      const first = urgentItems[0];
+      const more = urgentItems.length > 1 ? `${urgentItems.length} actions dans vos mails, dont : ` : 'Une action dans vos mails : ';
+      lines.push(`${more}${md(first.actionTitle)}${first.deadline ? ` (${first.deadline})` : ''}.`);
+    } else {
+      lines.push('Aucune action urgente dans vos nouveaux mails.');
+    }
+    const files = ((urgentFiles && urgentFiles.files) || []).filter((f) => f.level !== 'regle');
+    const due = files.filter((f) => f.deadline && f.deadline.days <= 7);
+    if (due.length > 0) {
+      const f = due[0];
+      lines.push(`Dossier ${f.sender} : ${f.prochaineAction || 'à faire avancer'} — avant le ${f.deadline.formatted} (${f.deadline.label}).`);
+    } else if (urgentFiles && urgentFiles.urgentCount > 0) {
+      lines.push(`${urgentFiles.urgentCount} dossier${urgentFiles.urgentCount > 1 ? 's' : ''} urgent${urgentFiles.urgentCount > 1 ? 's' : ''} à faire avancer (voir plus bas).`);
+    }
+    const rdv = (agendaView.todayAll || []).filter((e) => e.strong);
+    if (rdv.length > 0) {
+      const e = rdv[0];
+      const others = rdv.length > 1 ? ` (et ${rdv.length - 1} autre${rdv.length > 2 ? 's' : ''})` : '';
+      lines.push(`Aujourd’hui : ${e.isAllDay ? 'toute la journée' : e.startFormatted} — ${e.title}${others}.`);
+    } else {
+      lines.push('Pas de rendez-vous particulier aujourd’hui.');
+    }
+    if (applications && applications.newAnswers.length > 0) {
+      const a = applications.newAnswers[0];
+      lines.push(`Candidature ${a.company} : ${a.statusLabel.toLowerCase()}.`);
+    } else if (applications && applications.toRelance.length > 0) {
+      const n = applications.toRelance.length;
+      lines.push(`${n} candidature${n > 1 ? 's' : ''} à relancer (mail prêt dans vos Brouillons).`);
+    }
+    const names = [];
+    (videos || []).forEach((g) => g.entries.forEach((e) => names.push(e.name)));
+    if (names.length > 0) lines.push(`Nouvelle${names.length > 1 ? 's' : ''} vidéo${names.length > 1 ? 's' : ''} résumée${names.length > 1 ? 's' : ''} : ${names.join(', ')}.`);
+    return lines.slice(0, 5);
+  };
+
+  /**
    * Construit, rend et envoie le briefing.
    *
    * @param {Object} params
@@ -330,8 +391,15 @@ const BriefingService = (() => {
       20
     );
 
+    // Nouveautés du 04/12/2026 : rendez-vous préparés, candidatures, vidéos suivies, consignes (jamais bloquants).
+    const meetingPrep = safely('Préparation des rendez-vous', () => MeetingPrepService.prepare(todayEvents), []);
+    const applications = safely('Candidatures', () => JobApplicationsService.forBriefing(), null);
+    const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
+    const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
+
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();
+    const essentials = buildEssentials({ urgentItems, urgentFiles, agendaView, applications, videos });
 
     let devOpsReport = null;
     try {
@@ -365,7 +433,12 @@ const BriefingService = (() => {
       weatherAdviceText: weather ? weather.text : null,
       weatherLocationNote: weather ? weather.locationNote : null,
       newsDigest,
-      devOpsReport
+      devOpsReport,
+      essentials,
+      meetingPrep,
+      applications,
+      videos,
+      instructions
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -399,6 +472,43 @@ const BriefingService = (() => {
   };
 
   /**
+   * Candidatures (texte brut) : réponses récentes, entretiens et relances à faire.
+   * @param {Object|null} ja
+   * @returns {Array<string>}
+   */
+  const renderApplicationsText = (ja) => {
+    if (!ja || (ja.newAnswers.length === 0 && ja.toRelance.length === 0 && ja.interviews.length === 0)) return [];
+    const out = ['=== SUIVI DE VOS CANDIDATURES ==='];
+    out.push(`${ja.total} candidature(s) repérée(s) sur 60 jours${ja.swissCount > 0 ? ` (dont ${ja.swissCount} en Suisse)` : ''} : ${ja.waiting} en attente, ${ja.interviews.length} entretien(s), ${ja.refusals} réponse(s) négative(s).`);
+    ja.newAnswers.forEach((a) => out.push(`• ${a.statusLabel} — ${a.company} (« ${a.subject} »), le ${a.answeredDay} — ${a.url}`));
+    ja.toRelance.forEach((a) =>
+      out.push(`• À relancer — ${a.company}${a.swiss ? ' (Suisse)' : ''} : « ${a.subject} », envoyée il y a ${a.days} jours sans réponse.${a.hasDraft ? ' Mail de relance prêt dans vos Brouillons Gmail : relisez-le, puis envoyez-le vous-même.' : ''}`)
+    );
+    out.push('');
+    return out;
+  };
+
+  /**
+   * Préparation des rendez-vous (texte brut).
+   * @param {Array<Object>} prep
+   * @param {string} title
+   * @returns {Array<string>}
+   */
+  const renderMeetingPrepText = (prep, title) => {
+    if (!prep || prep.length === 0) return [];
+    const out = [`=== ${title} ===`];
+    for (const p of prep) {
+      out.push(`• ${p.time} — ${p.title}${p.location ? ` (${p.location})` : ''}`);
+      for (const m of p.mails) {
+        out.push(`  - Mail du ${m.day} de ${m.from} : « ${m.subject} » — ${m.url}`);
+        if (m.attachments.length > 0) out.push(`    Document(s) à avoir sous la main : ${m.attachments.join(', ')}`);
+      }
+    }
+    out.push('');
+    return out;
+  };
+
+  /**
    * Version texte brut de l'e-mail (clients sans HTML).
    * @param {Object} data
    * @returns {string}
@@ -407,6 +517,12 @@ const BriefingService = (() => {
     const md = Utils.stripMarkdown;
     const badge = (item) => (item.account ? ` [${item.account.label}]` : '');
     const lines = ['MON BRIEFING QUOTIDIEN', data.dateTitle, data.greeting, ''];
+
+    if (data.essentials && data.essentials.length > 0) {
+      lines.push('=== L’ESSENTIEL EN 30 SECONDES ===');
+      data.essentials.forEach((l) => lines.push(`• ${l}`));
+      lines.push('');
+    }
 
     if (data.hasZeroEmails) {
       lines.push('Aucun nouvel e-mail non lu dans votre boîte de réception.', '');
@@ -531,6 +647,8 @@ const BriefingService = (() => {
       lines.push('');
     }
 
+    lines.push(...renderApplicationsText(data.applications));
+
     if (data.sortedInfoGroups.length > 0 || data.lowPriority.total > 0) {
       lines.push('=== POUR INFORMATION (RÉCAPITULATIF DES E-MAILS REÇUS NON LUS) ===');
       for (const group of data.sortedInfoGroups) {
@@ -573,6 +691,7 @@ const BriefingService = (() => {
       lines.push('À anticiper demain : rien de particulier, journée type habituelle.');
     }
     lines.push('');
+    lines.push(...renderMeetingPrepText(data.meetingPrep, 'PRÉPARER VOS RENDEZ-VOUS'));
 
     if (data.weatherAdviceText) {
       lines.push('=== MÉTÉO & CONSEIL VESTIMENTAIRE ===', data.weatherAdviceText);
@@ -609,6 +728,28 @@ const BriefingService = (() => {
       }
     }
 
+    if (data.videos && data.videos.length > 0) {
+      lines.push('=== VIDÉOS SUIVIES ===', 'Les nouvelles vidéos de vos chaînes, résumées. Les avis sont ceux de leurs auteurs.');
+      for (const g of data.videos) {
+        lines.push(`• ${g.rubric} :`);
+        for (const v of g.entries) {
+          const a = v.analysis;
+          lines.push(`  ${v.name} — ${v.items.map((it) => `« ${it.title} » (${it.publishedLabel}, ${it.durationLabel}) ${it.url}`).join(' ; ')}`);
+          lines.push(`  ${a.sujet}`);
+          a.idees.forEach((idee) => lines.push(`    - ${idee}`));
+          if (a.chiffres.length > 0) lines.push(`  Chiffres cités : ${a.chiffres.join(' ; ')}`);
+          if (a.aRetenir) lines.push(`  À retenir : ${a.aRetenir}`);
+          if (v.mode !== 'video') lines.push('  (Résumé fait d’après le titre et la description : la vidéo n’a pas encore pu être analysée.)');
+          if (g.isFinance || a.conseilFinancier) lines.push('  (Résumé des propos de l’auteur, pas un conseil d’investissement.)');
+        }
+      }
+      lines.push('');
+    }
+
+    if (data.instructions && data.instructions.length > 0) {
+      lines.push(`Vos consignes actives (${data.instructions.length}) : ${data.instructions.join(' ; ')}. Pour en annuler une, supprimez le mail « Consigne : … » correspondant.`, '');
+    }
+
     if (data.isCalm) {
       lines.push('Tout est calme aujourd’hui. Aucun e-mail prioritaire ni rendez-vous à signaler.', '');
     }
@@ -629,6 +770,10 @@ const BriefingService = (() => {
   };
 
   return {
-    buildAndSendBriefing
+    buildAndSendBriefing,
+    organizeEmails,
+    summarizeAgenda,
+    renderApplicationsText,
+    renderMeetingPrepText
   };
 })();

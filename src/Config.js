@@ -77,7 +77,15 @@ const Config = (() => {
     // Sections optionnelles
     WEATHER_BASE_LOCATION: 'Annemasse',
     WEATHER_ENABLED: true,
-    NEWS_ENABLED: true
+    NEWS_ENABLED: true,
+
+    // Débriefing du soir (accord de l'utilisateur du 04/12/2026) : envoyé entre 21h et 21h15.
+    EVENING_DEBRIEF_HOUR: 21,
+    // Rappel la veille d'une échéance de dossier : envoyé entre ces heures (jamais la nuit).
+    DEADLINE_ALERT_FROM_HOUR: 12,
+    DEADLINE_ALERT_TO_HOUR: 20,
+    // Candidatures : relance proposée après ce nombre de jours sans réponse.
+    JOB_APPLICATION_RELANCE_DAYS: 7
   });
 
   /**
@@ -110,6 +118,19 @@ const Config = (() => {
     HUGO_CHANNEL_VIDEOS_URL: 'https://www.youtube.com/@hugodecrypteactus/videos',
     HUGO_YOUTUBE_FEED: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCAcAnMF0OrCtUep3Y4M-ZPw'
   });
+
+  /**
+   * Chaînes YouTube suivies (rubrique « Vidéos suivies », demande de l'utilisateur du 04/12/2026).
+   * D'autres chaînes peuvent être ajoutées par e-mail : objet « Consigne : chaîne @nom Finance ».
+   * shorts : true -> la chaîne publie surtout des Shorts ; ses Shorts récents sont aussi résumés.
+   * @type {ReadonlyArray<Object>}
+   */
+  const FOLLOWED_CHANNELS = Object.freeze([
+    { id: 'UCsBPtU4hJkWNQ4kA-IsxgKw', name: 'Idriss Aberkane', handle: '@IdrissJAberkane', rubric: 'Géopolitique', shorts: false },
+    { id: 'UCRCCAnVyzDTcqNYh0pDcq7Q', name: 'Finary', handle: '@Finary', rubric: 'Finance', shorts: false },
+    { id: 'UC7HAOdk0vxU7LBnw8OaPVTQ', name: 'Rachel Finance', handle: '@RachelFinance1', rubric: 'Finance', shorts: false },
+    { id: 'UCw4qZ4W0vB79rdqdr2CxmfQ', name: 'Roméo Bach', handle: '@RomeoBach', rubric: 'Finance', shorts: true }
+  ]);
 
   /**
    * Libellés canoniques des catégories d'e-mails.
@@ -372,6 +393,7 @@ const Config = (() => {
     KEYS: SCRIPT_PROP_KEYS,
     GEMINI_MODEL_CASCADE,
     NEWS_SOURCES,
+    FOLLOWED_CHANNELS,
     EMAIL_CATEGORY,
     EMAIL_CATEGORIES,
     LOW_PRIORITY_EMAIL_CATEGORIES,

@@ -63,10 +63,54 @@ function executeBriefingPipeline_(sinceSec, options) {
  */
 function preparerDossiersUrgents() {
   console.log('=== Préparation des dossiers urgents ===');
+  TriggerService.ensureFollowUpTriggers(); // installe les tâches du 04/12/2026 sans action de votre part
   const result = UrgentFilesService.enrich(GmailService.getUrgentFiles(), { analyze: true });
   const count = result && result.files ? result.files.length : 0;
   console.log(`=== ${count} dossier(s) urgent(s) à jour ===`);
   return count;
+}
+
+/**
+ * Suivis automatiques (toutes les 2 heures, hors briefing) : résumé des nouvelles vidéos des chaînes
+ * suivies, mise à jour des candidatures (brouillons de relance), rappel la veille d'une échéance.
+ * Chaque partie est indépendante : si l'une échoue, les autres tournent quand même.
+ */
+function preparerSuivisAutomatiques() {
+  console.log('=== Suivis automatiques ===');
+  const step = (label, fn) => {
+    try {
+      fn();
+    } catch (error) {
+      console.warn(`${label} : ${Utils.redactSensitive(error.message)}`);
+    }
+  };
+  step('Rappel d’échéance', () => EveningDebriefService.sendDeadlineAlerts());
+  step('Candidatures', () => JobApplicationsService.refresh());
+  step('Vidéos suivies', () => VideoDigestService.prepare());
+  console.log('=== Suivis automatiques terminés ===');
+}
+
+/**
+ * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
+ * préparer pour demain. Peut aussi être lancé à la main pour un essai.
+ */
+function envoyerDebriefingDuSoir() {
+  console.log('=== Débriefing du soir ===');
+  try {
+    const result = EveningDebriefService.sendEveningDebrief();
+    console.log(`=== Débriefing envoyé : ${result.subject} ===`);
+  } catch (error) {
+    console.error(`Débriefing du soir : ${Utils.redactSensitive(error.stack || error.message)}`);
+  }
+}
+
+/**
+ * Installe les nouveautés du 04/12/2026 (suivis toutes les 2 h + débriefing de 21h) et lance
+ * tout de suite une première préparation. Facultatif : elles s'installent aussi seules sous 2 heures.
+ */
+function installerNouveautes() {
+  console.log(TriggerService.ensureFollowUpTriggers() ? 'Suivis automatiques et débriefing du soir : actifs.' : 'Installation impossible.');
+  preparerSuivisAutomatiques();
 }
 
 /**

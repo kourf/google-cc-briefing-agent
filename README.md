@@ -46,6 +46,10 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `DevOpsAgentService.js` | Agent de Contrôle & Bon Fonctionnement. |
 | `StateService.js` | Verrou d'exécution, checkpoint des e-mails, anti-double envoi. |
 | `TriggerService.js` | Déclencheur exact de 06:00:00 (calcul explicite du fuseau et du changement d'heure) et watchdog de 07h00. |
+| `VideoDigestService.js` | Vidéos suivies : dernière vidéo de chaque chaîne (API YouTube), résumé Gemini, mémoire `VIDEO_DIGEST::`. |
+| `JobApplicationsService.js` | Suivi des candidatures et brouillons de relance (mémoire `JOB_APPLICATIONS`). |
+| `MeetingPrepService.js` | Mails et documents liés aux rendez-vous du jour ou du lendemain. |
+| `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. |
 | `Template.html` | E-mail HTML responsive. |
 
 ### Garantie anti-timeout (limite Apps Script de 6 minutes)
@@ -69,6 +73,9 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `runBriefingNow` | Envoi immédiat sur les dernières 24 h, sans toucher au checkpoint de production. |
 | `watchdogSafetyCheck` | Filet de sécurité quotidien à 07h00 : rattrape un briefing manqué et vérifie le déclencheur du lendemain. |
 | `reparerEtActiverBriefing` | Réparation en un clic : recalibre le checkpoint, réinstalle les déclencheurs (06:00 et 07:00) et envoie un briefing de confirmation. |
+| `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos. |
+| `envoyerDebriefingDuSoir` | Chaque soir vers 21h (ou à la main pour un essai) : débriefing de la journée. |
+| `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 
 ---

@@ -121,6 +121,16 @@ const CalendarService = (() => {
     try {
       isRecurring = event.isRecurringEvent();
     } catch {}
+    // Invités (hors vos propres adresses) : servent à retrouver les mails liés au rendez-vous.
+    let guests = [];
+    try {
+      const own = Config.KNOWN_ACCOUNTS.map((a) => a.email.toLowerCase());
+      guests = event
+        .getGuestList()
+        .map((g) => String(g.getEmail() || '').toLowerCase())
+        .filter((e) => e && !own.includes(e) && !/calendar\.google\.com|resource\./.test(e))
+        .slice(0, 5);
+    } catch {}
 
     return {
       title: Utils.sanitizeText(event.getTitle()) || '(Sans titre)',
@@ -135,6 +145,7 @@ const CalendarService = (() => {
       description,
       isPhysical: Boolean(location && !conferenceLink && !/https?:\/\//i.test(location)),
       conferenceLink,
+      guests,
       calendarUrl: Utils.buildCalendarUrl(startTime)
     };
   };

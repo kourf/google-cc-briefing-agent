@@ -13,6 +13,9 @@ const TriggerService = (() => {
   /** Analyse des dossiers urgents (mails + PDF), toutes les 2 heures, hors briefing (accord de l'utilisateur du 18/11/2026). */
   const URGENT_FILES_FUNCTION_NAME = 'preparerDossiersUrgents';
   const URGENT_FILES_EVERY_HOURS = 2;
+  /** Vidéos suivies, candidatures et rappels d'échéance (toutes les 2 heures) ; débriefing du soir. */
+  const FOLLOW_UP_FUNCTION_NAME = 'preparerSuivisAutomatiques';
+  const EVENING_FUNCTION_NAME = 'envoyerDebriefingDuSoir';
   const LEGACY_FUNCTION_NAMES = Object.freeze(['runBriefing', 'runBriefingPrecise']);
 
   /**
@@ -91,6 +94,7 @@ const TriggerService = (() => {
     ScriptApp.newTrigger(TRIGGER_FUNCTION_NAME).timeBased().at(targetDate).inTimezone(tz).create();
     console.log(`Prochain briefing programmé le ${Utilities.formatDate(targetDate, tz, 'dd/MM/yyyy à HH:mm:ss')} (${tz}).`);
     ensureUrgentFilesTrigger(); // réinstallé automatiquement s'il a disparu
+    ensureFollowUpTriggers();
     return targetDate;
   };
 
@@ -126,11 +130,42 @@ const TriggerService = (() => {
     }
   };
 
-  /** Installe l'architecture complète : 06:00:00 exact + watchdog 07h00 + dossiers urgents (toutes les 2 h). */
+  /**
+   * Installe (une seule fois) les tâches ajoutées le 04/12/2026 :
+   * - preparerSuivisAutomatiques toutes les 2 heures (vidéos suivies, candidatures, rappels d'échéance) ;
+   * - envoyerDebriefingDuSoir chaque jour vers 21h.
+   * @returns {boolean} true si les deux déclencheurs existent.
+   */
+  const ensureFollowUpTriggers = () => {
+    try {
+      const handlers = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
+      if (!handlers.includes(FOLLOW_UP_FUNCTION_NAME)) {
+        ScriptApp.newTrigger(FOLLOW_UP_FUNCTION_NAME).timeBased().everyHours(URGENT_FILES_EVERY_HOURS).create();
+        console.log('Suivis automatiques (vidéos, candidatures, rappels) programmés toutes les 2 heures.');
+      }
+      if (!handlers.includes(EVENING_FUNCTION_NAME)) {
+        ScriptApp.newTrigger(EVENING_FUNCTION_NAME)
+          .timeBased()
+          .everyDays(1)
+          .atHour(Config.DEFAULTS.EVENING_DEBRIEF_HOUR)
+          .nearMinute(0)
+          .inTimezone(Config.DEFAULTS.TIMEZONE)
+          .create();
+        console.log(`Débriefing du soir programmé chaque jour vers ${Config.DEFAULTS.EVENING_DEBRIEF_HOUR}h.`);
+      }
+      return true;
+    } catch (error) {
+      console.warn(`Suivis automatiques non programmés : ${error.message}`);
+      return false;
+    }
+  };
+
+  /** Installe l'architecture complète : 06:00:00 exact + watchdog 07h00 + tâches toutes les 2 h + débriefing 21h. */
   const setupAllTriggers = () => {
     setupDailyTrigger();
     setupWatchdogTrigger();
     ensureUrgentFilesTrigger();
+    ensureFollowUpTriggers();
   };
 
   /**
@@ -149,7 +184,9 @@ const TriggerService = (() => {
     return {
       hasMain: handlers.includes(TRIGGER_FUNCTION_NAME),
       hasWatchdog: handlers.includes(WATCHDOG_FUNCTION_NAME),
-      hasUrgentFiles: handlers.includes(URGENT_FILES_FUNCTION_NAME)
+      hasUrgentFiles: handlers.includes(URGENT_FILES_FUNCTION_NAME),
+      hasFollowUps: handlers.includes(FOLLOW_UP_FUNCTION_NAME),
+      hasEvening: handlers.includes(EVENING_FUNCTION_NAME)
     };
   };
 
@@ -163,6 +200,7 @@ const TriggerService = (() => {
     setupDailyTrigger,
     setupAllTriggers,
     ensureUrgentFilesTrigger,
+    ensureFollowUpTriggers,
     getTriggersSummary,
     getTriggerHealth,
     calculateNextTargetDate,
