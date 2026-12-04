@@ -253,7 +253,7 @@ const GeminiService = (() => {
   const buildInstructionsBlock = () => {
     let list = [];
     try {
-      list = GmailService.findInstructions().filter((c) => !/cha[iî]ne\s+@/i.test(`${c.title} ${c.text}`));
+      list = GmailService.findInstructions().filter((c) => !/cha[iî]ne\s+@/i.test(`${c.title} ${c.text}`) && !/^personnages?\b/i.test(c.title));
     } catch {}
     if (list.length === 0) return [];
     return [
@@ -1065,6 +1065,54 @@ const GeminiService = (() => {
   };
 
   /**
+   * Fiche courte du « personnage du jour », écrite UNIQUEMENT à partir de l'introduction Wikipédia.
+   * @param {string} name
+   * @param {string} extract
+   * @returns {{quiEtaitCe: string, sonHistoire: string, leSaviezVous: string, pourquoiImportant: string}|null}
+   */
+  const writeHistoryCard = (name, extract) => {
+    const prompt = [
+      `Écris pour Kouroufia la fiche du personnage historique du jour : « ${name} ». Ton simple et vivant, comme un livre d'histoire pour tous, en français.`,
+      'Utilise UNIQUEMENT les faits du texte ci-dessous (introduction de l\'article Wikipédia). N\'ajoute aucun fait, aucune date, aucun chiffre ni aucune citation absents du texte.',
+      'Lieux précis, dates en chiffres, sigles expliqués entre parenthèses, aucun emoji.',
+      'CHAMPS :',
+      '- "quiEtaitCe" : 1 phrase (qui, quand, où, quel rôle).',
+      '- "sonHistoire" : 3 à 4 phrases, les grandes étapes de sa vie dans l\'ordre.',
+      '- "leSaviezVous" : 1 détail étonnant tiré du texte (vide s\'il n\'y en a pas).',
+      '- "pourquoiImportant" : 1 phrase, ce que ce personnage a changé.',
+      '',
+      `Texte : ${extract}`
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'personnage du jour',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 1024,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            quiEtaitCe: { type: 'STRING' },
+            sonHistoire: { type: 'STRING' },
+            leSaviezVous: { type: 'STRING' },
+            pourquoiImportant: { type: 'STRING' }
+          },
+          required: ['quiEtaitCe', 'sonHistoire', 'leSaviezVous', 'pourquoiImportant'],
+          propertyOrdering: ['quiEtaitCe', 'sonHistoire', 'leSaviezVous', 'pourquoiImportant']
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!parsed || !parsed.quiEtaitCe) return null;
+    return {
+      quiEtaitCe: Utils.sanitizeText(parsed.quiEtaitCe),
+      sonHistoire: Utils.sanitizeText(parsed.sonHistoire || ''),
+      leSaviezVous: Utils.sanitizeText(parsed.leSaviezVous || ''),
+      pourquoiImportant: Utils.sanitizeText(parsed.pourquoiImportant || '')
+    };
+  };
+
+  /**
    * Teste la connexion au modèle principal (utilisé par diagnostiquerBriefing).
    * @returns {{ok: boolean, model: string, detail: string}}
    */
@@ -1087,6 +1135,7 @@ const GeminiService = (() => {
     generateNewsDigest,
     analyzeUrgentFiles,
     summarizeVideo,
+    writeHistoryCard,
     pingPrimaryModel
   };
 })();

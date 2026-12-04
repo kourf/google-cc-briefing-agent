@@ -86,6 +86,7 @@ function preparerSuivisAutomatiques() {
   };
   step('Rappel d’échéance', () => EveningDebriefService.sendDeadlineAlerts());
   step('Candidatures', () => JobApplicationsService.refresh());
+  step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
   console.log('=== Suivis automatiques terminés ===');
 }

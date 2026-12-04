@@ -396,6 +396,7 @@ const BriefingService = (() => {
     const applications = safely('Candidatures', () => JobApplicationsService.forBriefing(), null);
     const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
+    const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
 
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();
@@ -438,7 +439,8 @@ const BriefingService = (() => {
       meetingPrep,
       applications,
       videos,
-      instructions
+      instructions,
+      history
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -744,6 +746,15 @@ const BriefingService = (() => {
         }
       }
       lines.push('');
+    }
+
+    if (data.history && data.history.fiche) {
+      const h = data.history;
+      lines.push(`=== LE PERSONNAGE DU JOUR : ${h.name.toUpperCase()} ===`);
+      [h.fiche.quiEtaitCe, h.fiche.sonHistoire].filter(Boolean).forEach((t) => lines.push(t));
+      if (h.fiche.leSaviezVous) lines.push(`Le saviez-vous ? ${h.fiche.leSaviezVous}`);
+      if (h.fiche.pourquoiImportant) lines.push(`Pourquoi c’est important : ${h.fiche.pourquoiImportant}`);
+      lines.push(`Source : Wikipédia (${h.wikiUrl}). Pour aller plus loin sur Quelle Histoire : ${h.quelleHistoireUrl}`, '');
     }
 
     if (data.instructions && data.instructions.length > 0) {
