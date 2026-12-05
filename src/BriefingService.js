@@ -44,6 +44,22 @@ const BriefingService = (() => {
   };
 
   /**
+   * Extrait du mail d'alerte autour d'une offre (sert quand la page de l'offre est illisible).
+   * @param {string} body Texte du mail.
+   * @param {string} title Intitulé de l'offre.
+   * @returns {string}
+   */
+  const offerContext = (body, title) => {
+    const text = String(body || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    const words = String(title || '').toLowerCase().split(/[^a-zà-ÿ0-9]+/).filter((w) => w.length >= 5);
+    const lower = text.toLowerCase();
+    const at = words.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0];
+    const start = at === undefined ? 0 : Math.max(0, at - 60);
+    return text.slice(start, start + 400);
+  };
+
+  /**
    * Offres du jour dédupliquées, triées par pertinence (comptabilité / finance en Suisse d'abord).
    * @param {Array<Object>} rawOffers
    * @returns {{items: Array<Object>, extraCount: number}}
@@ -139,7 +155,8 @@ const BriefingService = (() => {
               source: email.senderName,
               account: accountBadge(email),
               directUrl: isDirect ? url : '',
-              emailUrl: webUrl
+              emailUrl: webUrl,
+              context: offerContext(email.body, o.title)
             }));
           });
           continue;

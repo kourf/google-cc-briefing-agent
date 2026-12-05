@@ -16,7 +16,7 @@
 
 const OfferMatchService = (() => {
   const INBOX_KEY = 'OFFERS_INBOX';
-  const SEEN_KEY = 'OFFERS_SEEN';
+  const SEEN_KEY = 'OFFERS_SEEN_V2'; // V2 : les offres notées sans texte (avant le correctif) sont réexaminées
   const MIN_SCORE = 6;
   const PER_RUN = 8;
   const LETTERS_PER_RUN = 3;
@@ -99,6 +99,7 @@ const OfferMatchService = (() => {
         company: Utils.sanitizeText(o.company || '').slice(0, 80),
         location: Utils.sanitizeText(o.location || '').slice(0, 60),
         url: shortUrl(o.url),
+        context: Utils.sanitizeText(o.context || '').slice(0, 300),
         zone,
         at: Date.now()
       });
@@ -197,7 +198,10 @@ const OfferMatchService = (() => {
     }
 
     const texts = fetchTexts(fresh);
-    const analyses = GeminiService.scoreJobOffers(profileText(), fresh.map((o, i) => Object.assign({}, o, { text: texts[i] })));
+    const withText = fresh.map((o, i) => Object.assign({}, o, {
+      text: texts[i] || (o.context ? `(Page de l'offre illisible. Extrait du mail d'alerte : ${o.context})` : '')
+    }));
+    const analyses = GeminiService.scoreJobOffers(profileText(), withText);
     if (analyses === null) {
       console.warn(`Offres proposées : IA indisponible, ${fresh.length} offre(s) gardée(s) pour le prochain passage.`);
       return { scored: 0, added: 0, postponed: fresh.length };
