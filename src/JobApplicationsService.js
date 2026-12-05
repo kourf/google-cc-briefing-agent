@@ -27,6 +27,31 @@ const JobApplicationsService = (() => {
   const INTERVIEW = /entretien|interview|vous rencontrer|échange téléphonique|vos disponibilités|prendre rendez-vous|vorstellungsgespr/i;
   const CONFIRMATION = /(?:candidature|application|bewerbung)[^.]{0,60}(?:reçue|envoyée|transmise|enregistrée|received|submitted|eingegangen)|merci (?:pour|de) votre candidature|thank you for (?:your )?(?:application|applying)|vielen dank für ihre bewerbung/i;
   const GENERIC_DOMAINS = /^(?:gmail|googlemail|outlook|hotmail|live|yahoo|icloud|orange|free|wanadoo|sfr|laposte|bluewin|gmx|proton|protonmail)\./i;
+  /** Newsletters, publicités et rappels des sites d'emploi : jamais une candidature ni une réponse. */
+  const MARKETING = /newsletter|actus\b|webinar|webinaire|inscrivez[- ]vous|derni[èe]re chance|conseils?\b|astuces|signaux|d[ée]couvrez|offres? (?:similaires|recommand)|alerte|pas encore envoy|n['’]oubliez pas|terminez votre candidature|finalisez|compl[ée]tez votre (?:profil|candidature)|jobs? (?:pour vous|recommand)|nouvelles offres/i;
+  const MARKETING_SENDER = /actus|news|newsletter|marketing|magazine|blog|communaut|community|digest/i;
+  /** Sites d'emploi : l'expéditeur n'est pas l'employeur, il faut lire le nom dans le mail. */
+  const PLATFORM = /jobup|indeed|join\.com|meteojob|linkedin|hellowork|welcometothejungle|jobs\.ch|jobscout24|monster|apec|francetravail|jobteaser|glassdoor|talent\.com|workday|teamtailor|greenhouse|lever\.co|smartrecruiters|softgarden|successfactors|taleo|recruitee|flatchr|nextep|onlyfy|personio|jobsuisse/i;
+  const clip = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/[\s.,;:!-]+$/, '').slice(0, 60);
+
+  /**
+   * Employeur et poste lus dans un accusé de réception de site d'emploi
+   * (« envoyée à Altineo pour le poste de Comptable », « votre candidature chez Forvis Mazars »).
+   * @returns {{employer: string, job: string}}
+   */
+  const readEmployerAndJob = (text) => {
+    const t = String(text || '').replace(/\s+/g, ' ');
+    const employer =
+      (t.match(/envoy[ée]e?\s+(?:à|a)\s+(.{2,50}?)\s+pour (?:le|l['’]|ce) (?:poste|offre)/i) ||
+        t.match(/candidature\s+(?:chez|auprès de|aupres de)\s+(.{2,50}?)(?:\s+(?:a bien|a été|est|pour)\b|[.,!;]|$)/i) ||
+        t.match(/(?:application|bewerbung)\s+(?:to|at|bei)\s+(.{2,50}?)(?:\s+(?:has|was|ist|wurde)\b|[.,!;]|$)/i) ||
+        [])[1] || '';
+    const job =
+      (t.match(/pour (?:le|l['’]) ?(?:poste|offre)(?: de| d['’]|\s*:)?\s*[«"“]?\s*(.{3,80}?)\s*[»"”]?(?:\s+(?:a bien|chez|est|a été|auprès)\b|[.!;]|$)/i) ||
+        t.match(/(?:application for|candidature pour|bewerbung als)\s+(?:the\s+)?(?:position\s+(?:of\s+)?)?[«"“]?(.{3,80}?)[»"”]?(?:\s+(?:at|chez|bei|has|a bien)\b|[.!;]|$)/i) ||
+        [])[1] || '';
+    return { employer: clip(employer), job: clip(job) };
+  };
 
   const own = () => Config.KNOWN_ACCOUNTS.map((a) => a.email.toLowerCase());
   const tz = () => Config.DEFAULTS.TIMEZONE;
@@ -123,13 +148,20 @@ const JobApplicationsService = (() => {
         const from = GmailService.senderAddress(msg.getFrom());
         if (!from || ownList.includes(from)) continue;
         const subject = Utils.sanitizeText(msg.getSubject() || '');
-        const text = `${subject} ${bodyOf(msg, 2500)}`;
+        const fromName = displayName(msg.getFrom());
+        if (MARKETING.test(subject) || MARKETING_SENDER.test(fromName)) continue; // newsletter, pub, rappel
+        const body = bodyOf(msg, 2500);
+        const text = `${subject} ${body}`;
         const kind = REFUSAL.test(text) ? 'refus' : CONFIRMATION.test(text) ? 'confirmation' : INTERVIEW.test(text) ? 'entretien' : '';
         if (!kind) continue;
+        const read = readEmployerAndJob(text);
+        const viaPlatform = PLATFORM.test(from) || PLATFORM.test(fromName);
         out.push({
           id: msg.getThread().getId(),
           from,
-          fromName: displayName(msg.getFrom()),
+          fromName: viaPlatform && read.employer ? read.employer : fromName,
+          job: read.job,
+          platform: viaPlatform ? fromName || from : '',
           subject: subject.slice(0, 90),
           date: msg.getDate().getTime(),
           kind,
@@ -229,7 +261,7 @@ const JobApplicationsService = (() => {
       .sort((a, b) => a.date - b.date)
       .forEach((m) => {
         if (sent.some((s) => s.id === m.id || s.to === m.from)) return; // réponse à une candidature par mail
-        const existing = platform.find((p) => p.id === m.id || (m.kind !== 'confirmation' && p.from === m.from && p.status === 'envoyee'));
+        const existing = platform.find((p) => p.id === m.id || (m.kind !== 'confirmation' && p.from === m.from && p.status === 'envoyee' && (!m.platform || p.company === m.fromName)));
         if (existing) {
           if (m.kind !== 'confirmation') Object.assign(existing, { status: m.kind, answeredAt: m.date });
           return;
@@ -239,6 +271,8 @@ const JobApplicationsService = (() => {
           via: 'site',
           subject: m.subject,
           company: m.fromName || m.from,
+          job: m.job || '',
+          platform: m.platform || '',
           from: m.from,
           sentAt: m.date,
           swiss: m.swiss,
@@ -257,6 +291,8 @@ const JobApplicationsService = (() => {
         via: a.via,
         subject: a.subject,
         company: a.company,
+        job: a.job || '',
+        platform: a.platform || '',
         to: a.to || '',
         from: a.from || '',
         signature: a.signature || '',

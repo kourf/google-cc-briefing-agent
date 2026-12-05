@@ -78,6 +78,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `envoyerDebriefingDuSoir` | Chaque soir vers 21h : débriefing de la journée, envoyé seulement s’il y a du neuf (action, échéance, rendez-vous demain, réponse à une candidature). |
 | `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |
 | `mettreAuPropreSuiviCandidatures` | À lancer une fois : crée l’onglet propre « Candidatures » dans le tableau de suivi, puis le complète depuis Gmail. |
+| `reparerTableauCandidatures` | Répare le tableau des candidatures (formules, hauteur des lignes, lignes automatiques erronées ou en double). Ne touche pas aux lignes saisies à la main, sauf « Contrat » et « Infos entreprise » recalculées depuis l’onglet d’origine. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 

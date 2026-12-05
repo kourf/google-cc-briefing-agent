@@ -117,6 +117,13 @@ function mettreAuPropreSuiviCandidatures() {
   CandidaturesSheetService.sync();
 }
 
+/** Répare le tableau des candidatures (formules, hauteur des lignes, colonnes décalées). Sans suppression. */
+function reparerTableauCandidatures() {
+  JobApplicationsService.refresh();
+  console.log(CandidaturesSheetService.reparer());
+  CandidaturesSheetService.sync();
+}
+
 /** Essai manuel : envoie le débriefing tout de suite, même s'il n'y a rien de nouveau. */
 function testerDebriefingDuSoir() {
   console.log('=== Essai du débriefing du soir ===');

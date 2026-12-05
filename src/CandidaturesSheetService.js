@@ -89,7 +89,10 @@ const CandidaturesSheetService = (() => {
   const cleanRow = (row, index) => {
     let infos = String(row.infos || '').trim();
     let note = String(row.note || '').trim();
-    let contract = String(row.contract || '').trim();
+    // « 100% » est stocké par Google comme le nombre 1 : on le réécrit en pourcentage.
+    let contract = typeof row.contract === 'number' && row.contract > 0 && row.contract <= 1
+      ? `${Math.round(row.contract * 100)}%`
+      : String(row.contract || '').trim();
     const extraNotes = [];
     if (note && !/^[1-5]([.,]\d)?$/.test(note)) {
       if (/reference code|référence|ps\s*:/i.test(note)) {
@@ -145,6 +148,30 @@ const CandidaturesSheetService = (() => {
     `=IF(AND(B${r}<>"",J${r}="${STATUS.SENT}"),B${r}+${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS},"")`
   ];
 
+  /**
+   * Couleurs automatiques. Formules sans virgule ni point-virgule (« * » au lieu de ET) pour
+   * fonctionner quelle que soit la langue du tableau.
+   */
+  const applyColorRules = (sheet, lastRow) => {
+    const all = sheet.getRange(2, 1, Math.max(lastRow, 200) - 1, HEADERS.length);
+    const rule = (formula, bg, color) => {
+      const b = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground(bg).setRanges([all]);
+      if (color) b.setFontColor(color);
+      return b.build();
+    };
+    const days = Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS;
+    sheet.setConditionalFormatRules([
+      rule(`=$J2="${STATUS.REFUSED}"`, '#F3F4F6', '#6B7280'),
+      rule(`=$J2="${STATUS.DROPPED}"`, '#F3F4F6', '#6B7280'),
+      rule(`=$J2="${STATUS.INTERVIEW}"`, '#DCFCE7'),
+      rule(`=$J2="${STATUS.OFFER}"`, '#DCFCE7'),
+      rule(`=($J2="${STATUS.SENT}")*(N($L2)>=${days})`, '#FFEDD5'),
+      rule(`=($J2="${STATUS.RELANCED}")*(N($L2)>=${days})`, '#FFEDD5'),
+      rule(`=$J2="${STATUS.ANSWER}"`, '#DBEAFE'),
+      rule(`=$J2="${STATUS.TODO}"`, '#EFF6FF')
+    ]);
+  };
+
   /** Mise en forme complète de l'onglet propre (idempotente). */
   const formatSheet = (sheet, rowCount) => {
     const lastRow = Math.max(rowCount + 1, 200);
@@ -175,30 +202,124 @@ const CandidaturesSheetService = (() => {
         .setHelpText('Votre intérêt pour ce poste, de 1 (faible) à 5 (très fort).').build()
     );
 
-    const all = sheet.getRange(2, 1, lastRow - 1, HEADERS.length);
-    const rule = (formula, bg, color) => {
-      const b = SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied(formula).setBackground(bg).setRanges([all]);
-      if (color) b.setFontColor(color);
-      return b.build();
-    };
-    sheet.setConditionalFormatRules([
-      rule(`=OR($J2="${STATUS.REFUSED}",$J2="${STATUS.DROPPED}")`, '#F3F4F6', '#6B7280'),
-      rule(`=OR($J2="${STATUS.INTERVIEW}",$J2="${STATUS.OFFER}")`, '#DCFCE7'),
-      rule(`=AND(OR($J2="${STATUS.SENT}",$J2="${STATUS.RELANCED}"),$L2>=${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS})`, '#FFEDD5'),
-      rule(`=$J2="${STATUS.ANSWER}"`, '#DBEAFE'),
-      rule(`=$J2="${STATUS.TODO}"`, '#EFF6FF')
-    ]);
+    applyColorRules(sheet, lastRow);
 
     if (sheet.getFilter()) sheet.getFilter().remove();
     sheet.getRange(1, 1, Math.max(rowCount + 1, 2), HEADERS.length).createFilter();
   };
 
-  /** Écrit les formules des colonnes calculées sur les lignes données. */
+  /**
+   * Écrit les formules des colonnes calculées sur les lignes données. Selon la langue du tableau,
+   * Google attend « , » ou « ; » entre les arguments : on essaie l'un, puis l'autre si erreur.
+   */
   const writeFormulas = (sheet, firstRow, count) => {
     if (count <= 0) return;
+    const build = (sep) => {
+      const rows = [];
+      for (let r = firstRow; r < firstRow + count; r++) rows.push(formulasFor(r).map((f) => (sep === ',' ? f : f.replace(/,/g, sep))));
+      return rows;
+    };
+    const range = sheet.getRange(firstRow, COL.DAYS + 1, count, 2);
+    range.setFormulas(build(','));
+    SpreadsheetApp.flush();
+    if (/^#(ERROR|ERREUR)/i.test(String(sheet.getRange(firstRow, COL.RELANCE + 1).getDisplayValue()))) {
+      range.setFormulas(build(';'));
+    }
+  };
+
+  /** Hauteur de ligne fixe (les longs textes restent coupés, le tableau reste lisible). */
+  const fixRowHeights = (sheet, firstRow, count) => {
+    if (count > 0) sheet.setRowHeightsForced(firstRow, count, 21);
+  };
+
+  /** Lit et nettoie les lignes de l'onglet d'origine (sans le modifier). */
+  const readSourceRows = (book) => {
+    const source = book.getSheetByName(Config.CANDIDATURES_SHEET.sourceTab) || book.getSheets().find((s) => s.getName() !== TAB);
+    const values = source.getDataRange().getValues();
+    const headerIndex = values.findIndex((r) => r.some((c) => /^entreprise$/i.test(String(c).trim())));
+    if (headerIndex < 0) throw new Error(`en-tête « Entreprise » introuvable dans l’onglet « ${source.getName()} »`);
+    const header = values[headerIndex].map((c) => String(c).trim());
+    const colOf = {};
+    Object.keys(SOURCE_HEADERS).forEach((k) => {
+      colOf[k] = header.findIndex((h) => SOURCE_HEADERS[k].test(h));
+    });
     const rows = [];
-    for (let r = firstRow; r < firstRow + count; r++) rows.push(formulasFor(r));
-    sheet.getRange(firstRow, COL.DAYS + 1, count, 2).setFormulas(rows);
+    for (const r of values.slice(headerIndex + 1)) {
+      const raw = {};
+      Object.keys(colOf).forEach((k) => {
+        raw[k] = colOf[k] >= 0 ? r[colOf[k]] : '';
+      });
+      if (!String(raw.company || '').trim() && !String(raw.job || '').trim()) continue;
+      rows.push(cleanRow(raw, rows.length + 1));
+    }
+    return { source, rows };
+  };
+
+  /**
+   * Répare l'onglet « Candidatures » déjà créé : formules, hauteur des lignes, et colonnes
+   * « Contrat » / « Infos entreprise » des lignes saisies à la main (recalculées depuis l'onglet
+   * d'origine). Ne supprime aucune ligne et ne touche pas aux autres colonnes.
+   * @returns {string}
+   */
+  const reparer = () => {
+    const book = SpreadsheetApp.openById(sheetId());
+    const sheet = book.getSheetByName(TAB);
+    if (!sheet) return `Pas d’onglet « ${TAB} » : lancez d’abord mettreAuPropreSuiviCandidatures.`;
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return 'Tableau vide : rien à réparer.';
+    let data = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+    const { rows: clean } = readSourceRows(book);
+    let fixed = 0;
+
+    // Lignes ajoutées automatiquement : retire celles que la détection (améliorée) ne reconnaît plus
+    // comme candidatures, fusionne les doublons d'une ligne saisie à la main, corrige l'employeur.
+    let removed = 0;
+    let apps = [];
+    try {
+      apps = JSON.parse(PropertiesService.getScriptProperties().getProperty('JOB_APPLICATIONS') || '{}').applications || [];
+    } catch {
+      apps = [];
+    }
+    for (let i = data.length - 1; i >= 0; i--) {
+      const r = data[i];
+      if (!/\(auto\)/.test(String(r[COL.ORIGIN]))) continue;
+      const app = apps.find((a) => String(r[COL.MAIL]).includes(a.id));
+      const manual = app && data.find((m, j) => j !== i && String(m[COL.ORIGIN]).trim() === 'Saisie manuelle' && !String(m[COL.MAIL]).trim() &&
+        sameCompany(m[COL.COMPANY], app.company) && (!toDate(m[COL.DATE]) || Math.abs(toDate(m[COL.DATE]).getTime() - app.sentAt) <= 21 * DAY_MS));
+      if (manual) sheet.getRange(data.indexOf(manual) + 2, COL.MAIL + 1).setValue(app.url);
+      if (!app || manual) {
+        sheet.deleteRow(i + 2);
+        removed++;
+        continue;
+      }
+      if (app.company && String(r[COL.COMPANY]).trim() !== app.company) sheet.getRange(i + 2, COL.COMPANY + 1).setValue(app.company);
+      const job = app.job || jobFromSubject(app.subject);
+      if (job && String(r[COL.JOB]).trim() !== job) sheet.getRange(i + 2, COL.JOB + 1).setValue(job);
+    }
+    if (removed > 0) {
+      SpreadsheetApp.flush();
+      data = sheet.getRange(2, 1, Math.max(sheet.getLastRow() - 1, 1), HEADERS.length).getValues();
+    }
+    data.forEach((r, i) => {
+      if (String(r[COL.ORIGIN]).trim() !== 'Saisie manuelle') return;
+      const ref = clean.find((c) => c[COL.NUM] === Number(r[COL.NUM]) && c[COL.COMPANY] === String(r[COL.COMPANY]).trim());
+      if (!ref) return;
+      const contractNow = typeof r[COL.CONTRACT] === 'number' && r[COL.CONTRACT] > 0 && r[COL.CONTRACT] <= 1 ? `${Math.round(r[COL.CONTRACT] * 100)}%` : String(r[COL.CONTRACT]);
+      if (ref[COL.CONTRACT] !== contractNow || ref[COL.INFOS] !== String(r[COL.INFOS])) {
+        sheet.getRange(i + 2, COL.CONTRACT + 1).setValue(ref[COL.CONTRACT]);
+        sheet.getRange(i + 2, COL.INFOS + 1).setValue(ref[COL.INFOS]);
+        fixed++;
+      }
+    });
+    const rowsNow = Math.max(sheet.getLastRow() - 1, 0);
+    writeFormulas(sheet, 2, rowsNow);
+    fixRowHeights(sheet, 2, rowsNow);
+    applyColorRules(sheet, rowsNow + 1);
+    SpreadsheetApp.flush();
+    saveView(sheet);
+    const message = `Tableau réparé : ${rowsNow} ligne(s), ${fixed} ligne(s) corrigée(s) (contrat / infos entreprise), ${removed} ligne(s) automatique(s) retirée(s) (pas une candidature, ou doublon d’une ligne saisie à la main).`;
+    console.log(message);
+    return message;
   };
 
   /**
@@ -210,31 +331,14 @@ const CandidaturesSheetService = (() => {
     if (book.getSheetByName(TAB)) {
       return { created: false, rows: 0, message: `L’onglet « ${TAB} » existe déjà : rien n’a été modifié.` };
     }
-    const source = book.getSheetByName(Config.CANDIDATURES_SHEET.sourceTab) || book.getSheets()[0];
-    const values = source.getDataRange().getValues();
-    const headerIndex = values.findIndex((r) => r.some((c) => /^entreprise$/i.test(String(c).trim())));
-    if (headerIndex < 0) throw new Error(`en-tête « Entreprise » introuvable dans l’onglet « ${source.getName()} »`);
-    const header = values[headerIndex].map((c) => String(c).trim());
-    const colOf = {};
-    Object.keys(SOURCE_HEADERS).forEach((k) => {
-      colOf[k] = header.findIndex((h) => SOURCE_HEADERS[k].test(h));
-    });
-
-    const rows = [];
-    for (const r of values.slice(headerIndex + 1)) {
-      const raw = {};
-      Object.keys(colOf).forEach((k) => {
-        raw[k] = colOf[k] >= 0 ? r[colOf[k]] : '';
-      });
-      if (!String(raw.company || '').trim() && !String(raw.job || '').trim()) continue;
-      rows.push(cleanRow(raw, rows.length + 1));
-    }
+    const { source, rows } = readSourceRows(book);
 
     const sheet = book.insertSheet(TAB, 0);
     formatSheet(sheet, rows.length);
     if (rows.length > 0) {
       sheet.getRange(2, 1, rows.length, HEADERS.length).setValues(rows);
       writeFormulas(sheet, 2, rows.length);
+      fixRowHeights(sheet, 2, rows.length);
     }
     book.setActiveSheet(sheet);
     SpreadsheetApp.flush();
@@ -249,6 +353,9 @@ const CandidaturesSheetService = (() => {
       .replace(/\[[^\]]*\]\s*/g, '')
       .replace(/^(?:votre\s+)?(?:candidature|application|bewerbung)(?:\s+(?:spontanée|pour le poste( de)?|au poste( de)?|pour|for|als))?\s*[:–—-]?\s*/i, '')
       .replace(/^(?:confirmation de candidature|accusé de réception)\s*[:–—-]?\s*/i, '')
+      .replace(/^.*?\bpour (?:le|l['’]) ?(?:poste|offre)(?: de| d['’]|\s*:)?\s*/i, '')
+      .replace(/^.*?\bvia\s+[\w.]+\s*:\s*/i, '')
+      .replace(/^[«"“\s]+|[»"”\s]+$/g, '')
       .trim() || 'Candidature (voir le mail)';
 
   /**
@@ -302,12 +409,12 @@ const CandidaturesSheetService = (() => {
       out[COL.NUM] = nextNum++;
       out[COL.DATE] = new Date(app.sentAt);
       out[COL.COMPANY] = app.company;
-      out[COL.JOB] = jobFromSubject(app.subject);
+      out[COL.JOB] = app.job || jobFromSubject(app.subject);
       out[COL.CONTACT_MAIL] = app.to || app.from || '';
       out[COL.STATUS] = status;
       out[COL.LAST_NEWS] = app.answeredAt ? new Date(app.answeredAt) : '';
       out[COL.NEXT] = status === STATUS.INTERVIEW ? 'Préparer l’entretien' : status === STATUS.SENT ? 'Attendre la réponse ; relancer si rien après 7 jours' : '';
-      out[COL.NOTES] = `Ajoutée automatiquement depuis Gmail (${app.via === 'site' ? 'accusé de réception d’un site d’emploi' : 'mail envoyé'}). Supprimez la ligne si ce n’est pas une candidature.`;
+      out[COL.NOTES] = `Ajoutée automatiquement depuis Gmail (${app.via === 'site' ? `accusé de réception${app.platform ? ` de ${app.platform}` : ' d’un site d’emploi'}` : 'mail envoyé'}). Supprimez la ligne si ce n’est pas une candidature.`;
       out[COL.ORIGIN] = app.via === 'site' ? 'Site d’emploi (auto)' : 'Gmail (auto)';
       out[COL.MAIL] = app.url;
       toAppend.push(out);
@@ -317,6 +424,7 @@ const CandidaturesSheetService = (() => {
       const first = Math.max(sheet.getLastRow(), 1) + 1;
       sheet.getRange(first, 1, toAppend.length, HEADERS.length).setValues(toAppend);
       writeFormulas(sheet, first, toAppend.length);
+      fixRowHeights(sheet, first, toAppend.length);
       added = toAppend.length;
       if (sheet.getFilter()) {
         sheet.getFilter().remove();
@@ -377,6 +485,7 @@ const CandidaturesSheetService = (() => {
 
   return {
     mettreAuPropre,
+    reparer,
     sync,
     forBriefing,
     // exposés pour les tests locaux
