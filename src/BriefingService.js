@@ -608,7 +608,7 @@ const BriefingService = (() => {
     const out = ['=== VOTRE TABLEAU DE CANDIDATURES ==='];
     if (cs.yesterday) {
       out.push(`Objectif ${cs.yesterday.label || 'd’hier'} : Suisse ${cs.yesterday.suisse}/${cs.yesterday.target.suisse} • France ${cs.yesterday.france}/${cs.yesterday.target.france}.`);
-      out.push('Objectif d’aujourd’hui : 3 en Suisse (Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne) et 3 en France (environ 30 min autour d’Annemasse).');
+      if (cs.todayGoal) out.push(cs.todayGoal);
     }
     out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
     if (cs.proposalsCount > 0) {

@@ -526,6 +526,16 @@ const CandidaturesSheetService = (() => {
     return out;
   };
 
+  /** Jour avec objectif de candidatures (pas le jour off, le jeudi). */
+  const isWorkDay = (d) => !Config.JOB_TARGETS.offDays.includes(Number(Utilities.formatDate(d, tz(), 'u')));
+  /** Nombre de jours avec objectif entre deux instants (début inclus, fin exclue). */
+  const workDaysBetween = (fromMs, toMs) => {
+    let n = 0;
+    for (let t = fromMs + DAY_MS / 2; t < toMs; t += DAY_MS) if (isWorkDay(new Date(t))) n++;
+    return n;
+  };
+  const DAY_NAMES = ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
   /** Ajoute l'objectif et ce qu'il manque à un comptage. */
   const withTarget = (counts, days) => {
     const per = Config.JOB_TARGETS.perDay;
@@ -561,8 +571,9 @@ const CandidaturesSheetService = (() => {
     const now = new Date();
     const start = dayStart(now);
     const today = withTarget(countSent(lines, start, start + DAY_MS), 1);
-    const weekday = Number(Utilities.formatDate(now, tz(), 'u'));
-    today.week = withTarget(countSent(lines, mondayStart(now), start + DAY_MS), Math.min(weekday, Config.JOB_TARGETS.workDays));
+    const monday = mondayStart(now);
+    today.week = withTarget(countSent(lines, monday, start + DAY_MS), Math.max(1, workDaysBetween(monday, start + DAY_MS)));
+    today.isWorkDay = isWorkDay(now);
     return today;
   };
 
@@ -602,21 +613,24 @@ const CandidaturesSheetService = (() => {
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
     // Objectif : hier (pour le briefing du matin) et la semaine en cours (pour le bilan du vendredi).
     const today = dayStart(new Date(now));
-    // Dernier jour ouvré : hier, ou vendredi quand on est lundi (le week-end ne compte pas).
+    view.todayGoal = isWorkDay(new Date(now))
+      ? `Objectif d’aujourd’hui : ${Config.JOB_TARGETS.perDay.suisse} en Suisse (${Config.JOB_TARGETS.swissCities.join(', ')}) et ${Config.JOB_TARGETS.perDay.france} en France (environ 30 min autour d’Annemasse).`
+      : 'Aujourd’hui, c’est votre jour off : pas d’objectif de candidatures.';
+    // Dernier jour avec objectif : hier, ou avant-hier quand hier était le jour off (jeudi).
     let lastDay = new Date(today - DAY_MS / 2);
     let back = 1;
-    while (Number(Utilities.formatDate(lastDay, tz(), 'u')) > Config.JOB_TARGETS.workDays && back < 4) {
+    while (!isWorkDay(lastDay) && back < 4) {
       lastDay = new Date(lastDay.getTime() - DAY_MS);
       back++;
     }
-    if (Number(Utilities.formatDate(lastDay, tz(), 'u')) <= Config.JOB_TARGETS.workDays) {
+    if (isWorkDay(lastDay)) {
       const start = dayStart(lastDay);
       view.yesterday = withTarget(countSent(lines, start, start + DAY_MS), 1);
-      view.yesterday.label = back === 1 ? 'd’hier' : 'de vendredi';
+      view.yesterday.label = back === 1 ? 'd’hier' : `de ${DAY_NAMES[Number(Utilities.formatDate(lastDay, tz(), 'u'))]}`;
       delete view.yesterday.items;
     }
     // Semaine : du lundi à hier inclus (le briefing part à 06:00, la journée n'a pas commencé).
-    const elapsed = Math.min(Number(Utilities.formatDate(new Date(now), tz(), 'u')) - 1, Config.JOB_TARGETS.workDays);
+    const elapsed = workDaysBetween(mondayStart(new Date(now)), today);
     if (elapsed > 0) {
       view.week = withTarget(countSent(lines, mondayStart(new Date(now)), today), elapsed);
       view.week.days = elapsed;
@@ -651,6 +665,7 @@ const CandidaturesSheetService = (() => {
     forBriefing,
     todayProgress,
     progressText,
+    isWorkDay,
     /** Outils partagés avec OfferMatchService (offres proposées, lettres). */
     sheetTools: Object.freeze({
       open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),

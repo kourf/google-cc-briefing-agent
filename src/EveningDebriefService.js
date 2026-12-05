@@ -181,7 +181,7 @@ const EveningDebriefService = (() => {
 
     // 3 bis. Objectif du jour : 3 candidatures Suisse + 3 France (jours ouvrés)
     let goal = null;
-    const isWorkDay = Number(Utilities.formatDate(now, Config.DEFAULTS.TIMEZONE, 'u')) <= Config.JOB_TARGETS.workDays;
+    const isWorkDay = CandidaturesSheetService.isWorkDay(now); // pas le jeudi (jour off)
     if (isWorkDay) {
       try {
         JobApplicationsService.refresh(); // candidatures envoyées aujourd'hui depuis Gmail

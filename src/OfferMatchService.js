@@ -10,6 +10,10 @@
  *
  * Le profil vient de la propriété du script CV_TEXT (texte du CV, jamais dans le code : le dépôt est public),
  * ou à défaut du profil de recherche de Config.JOB_PROFILE.
+ *
+ * Adresse sur la candidature (propriétés du script, jamais dans le code) : une candidature en Suisse exige une
+ * adresse suisse. Près de Genève : ADRESSE_GENEVE ; ailleurs en Suisse : ADRESSE_LAUSANNE ; en France : ADRESSE_FRANCE.
+ * En-tête de la lettre : CANDIDATE_NAME, CANDIDATE_PHONE, CANDIDATE_EMAIL.
  */
 
 /* global Config, Utils, GeminiService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
@@ -51,7 +55,9 @@ const OfferMatchService = (() => {
   const swissZone = () => [
     ...Config.JOB_TARGETS.swissCities,
     'geneve', 'geneva', 'genf', 'carouge', 'meyrin', 'plan-les-ouates', 'vernier', 'lancy', 'onex', 'thonex',
-    'chene-bourg', 'grand-saconnay', 'cointrin', 'satigny', 'gland', 'rolle', 'bern', 'freiburg', 'neuchatel'
+    'chene-bourg', 'grand-saconnay', 'cointrin', 'satigny', 'versoix', 'gland', 'rolle', 'bern', 'freiburg', 'neuchatel',
+    'renens', 'prilly', 'pully', 'ecublens', 'crissier', 'epalinges', 'lutry', 'la conversion', 'bussigny', 'zurich',
+    'zürich', 'zuerich', 'winterthur', 'kloten', 'dübendorf', 'wallisellen', 'opfikon', 'schlieren'
   ];
 
   /**
@@ -162,6 +168,29 @@ const OfferMatchService = (() => {
   };
 
   const signature = () => String(props().getProperty('CANDIDATE_NAME') || Config.DEFAULTS.RECIPIENT_NAME).trim();
+
+  /**
+   * Adresse à mettre sur la candidature selon le lieu de l'offre.
+   * @param {string} city Ville (colonne Ville du tableau).
+   * @returns {{label: string, value: string}}
+   */
+  const addressFor = (city) => {
+    const get = (k) => String(props().getProperty(k) || '').trim();
+    const text = plain(city);
+    const french = hasWord(text, Config.JOB_TARGETS.frenchCities.filter((c) => c !== 'Bonne')) || /(^|[^a-z])france([^a-z]|$)/.test(text);
+    if (french) return { label: 'Annemasse (France)', value: get('ADRESSE_FRANCE') };
+    if (hasWord(text, Config.JOB_TARGETS.genevaArea)) {
+      if (get('ADRESSE_GENEVE')) return { label: 'Genève', value: get('ADRESSE_GENEVE') };
+      return { label: 'Lausanne (adresse de Genève pas encore enregistrée)', value: get('ADRESSE_LAUSANNE') };
+    }
+    return { label: 'Lausanne', value: get('ADRESSE_LAUSANNE') || get('ADRESSE_GENEVE') };
+  };
+
+  /** En-tête de la lettre : nom, adresse choisie, téléphone, e-mail (lignes vides ignorées). */
+  const letterHeader = (address) => {
+    const get = (k) => String(props().getProperty(k) || '').trim();
+    return [get('CANDIDATE_NAME'), address.value, get('CANDIDATE_PHONE'), get('CANDIDATE_EMAIL')].filter(Boolean).join('\n');
+  };
   const today = () => Utilities.formatDate(new Date(), tz(), 'dd/MM');
 
   /** Lignes du tableau avec leur numéro de ligne. */
@@ -240,7 +269,7 @@ const OfferMatchService = (() => {
       out[COL.LINK] = o.url;
       out[COL.STATUS] = STATUS.PROPOSED;
       out[COL.NEXT] = 'Lire l’analyse. Si l’offre vous plaît : mettre « Go » dans Statut (je prépare la lettre dans vos brouillons Gmail).';
-      out[COL.NOTES] = `Proposée le ${today()} par l’assistant. ${a.verdict}`;
+      out[COL.NOTES] = `Proposée le ${today()} par l’assistant. ${a.verdict} Adresse à mettre sur la candidature : ${addressFor(out[COL.CITY]).label}.`;
       out[COL.DETAIL] = a.competencesRequises.length > 0 ? `Compétences demandées : ${a.competencesRequises.join(', ')}` : '';
       out[COL.ORIGIN] = 'Offre proposée (IA)';
       out[COL.SCORE] = a.note;
@@ -299,10 +328,12 @@ const OfferMatchService = (() => {
       }
       const contact = String(r[COL.CONTACT_MAIL]).trim();
       const to = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(contact) ? contact : '';
-      GmailApp.createDraft(to, letter.objet, letter.lettre);
+      const address = addressFor(offer.location);
+      const header = letterHeader(address);
+      GmailApp.createDraft(to, letter.objet, header ? `${header}\n\n${letter.lettre}` : letter.lettre);
       sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.LETTER);
       sheet.getRange(x.line, COL.NEXT + 1).setValue(
-        `Relire la lettre dans Gmail > Brouillons (« ${letter.objet} »), joindre votre CV, envoyer${to ? '' : ' (ou la coller sur le site de l’offre)'}. Puis mettre « Postulé » si le statut ne change pas seul.`
+        `Relire la lettre dans Gmail > Brouillons (« ${letter.objet} »), joindre votre CV avec l’adresse de ${address.label}, envoyer${to ? '' : ' (ou la coller sur le site de l’offre)'}. Puis mettre « Postulé » si le statut ne change pas seul.`
       );
       const notes = String(r[COL.NOTES]).trim();
       sheet.getRange(x.line, COL.NOTES + 1).setValue(`${notes ? `${notes} ` : ''}Lettre préparée le ${today()} (brouillon Gmail).`);
@@ -327,6 +358,7 @@ const OfferMatchService = (() => {
     run,
     // exposés pour les tests locaux
     _zoneOf: zoneOf,
+    _addressFor: addressFor,
     _shortUrl: shortUrl,
     _pageText: pageText
   };

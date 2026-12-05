@@ -206,14 +206,20 @@ const Config = (() => {
 
   /**
    * Objectif quotidien de candidatures : 3 en Suisse et 3 en France (zone d'environ 30 min autour d'Annemasse).
+   * offDays : jours de repos sans objectif (1 = lundi … 7 = dimanche) ; le jeudi est le jour off.
    * swissCities / frenchCities : villes visées (affichage et tri des offres).
    * swissWords / frenchWords : mots qui permettent de deviner le pays d'une candidature.
    * @type {Readonly<Object>}
    */
   const JOB_TARGETS = Object.freeze({
     perDay: Object.freeze({ suisse: 3, france: 3 }),
-    workDays: 5,
-    swissCities: Object.freeze(['Morges', 'Nyon', 'Genève', 'Fribourg', 'Neuchâtel', 'Berne']),
+    offDays: Object.freeze([4]),
+    swissCities: Object.freeze(['Genève', 'Nyon', 'Morges', 'Lausanne', 'Fribourg', 'Neuchâtel', 'Berne', 'Zurich']),
+    /** Offres près de Genève : adresse de Genève sur la candidature ; ailleurs en Suisse : adresse de Lausanne. */
+    genevaArea: Object.freeze([
+      'Genève', 'Geneve', 'Geneva', 'Genf', 'Carouge', 'Meyrin', 'Plan-les-Ouates', 'Vernier', 'Lancy', 'Onex', 'Thônex',
+      'Chêne-Bourg', 'Grand-Saconnay', 'Cointrin', 'Satigny', 'Versoix', 'Nyon', 'Gland', 'Coppet', 'Prangins'
+    ]),
     frenchCities: Object.freeze([
       'Annemasse', 'Gaillard', 'Ville-la-Grand', 'Ambilly', 'Étrembières', 'Vétraz-Monthoux', 'Cranves-Sales',
       'Saint-Cergues', 'Juvigny', 'Machilly', 'Lucinges', 'Bonne', 'Arthaz-Pont-Notre-Dame', 'Monnetier-Mornex',
