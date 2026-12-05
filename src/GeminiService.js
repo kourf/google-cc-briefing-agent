@@ -1132,6 +1132,7 @@ const GeminiService = (() => {
       'CHAMPS pour chaque offre :',
       '- "index" : numéro de l\'offre dans la liste.',
       '- "note" : nombre de 0 à 10, une décimale.',
+      '- "lieu" : ville exacte du poste si elle est écrite dans le texte de l\'offre ou l\'extrait, sinon vide (n\'invente pas).',
       '- "contrat" : type de contrat et taux (ex. "CDI 100%"), vide si inconnu.',
       '- "competencesRequises" : 3 à 6 exigences principales de l\'offre, mots courts.',
       '- "atouts" : 1 à 3 points du profil qui collent à l\'offre.',
@@ -1157,6 +1158,7 @@ const GeminiService = (() => {
             properties: {
               index: { type: 'INTEGER' },
               note: { type: 'NUMBER' },
+              lieu: { type: 'STRING' },
               contrat: { type: 'STRING' },
               competencesRequises: { type: 'ARRAY', items: { type: 'STRING' } },
               atouts: { type: 'ARRAY', items: { type: 'STRING' } },
@@ -1165,7 +1167,7 @@ const GeminiService = (() => {
               verdict: { type: 'STRING' }
             },
             required: ['index', 'note', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict'],
-            propertyOrdering: ['index', 'note', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict']
+            propertyOrdering: ['index', 'note', 'lieu', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict']
           }
         }
       },
@@ -1177,6 +1179,7 @@ const GeminiService = (() => {
       .map((a) => ({
         index: Number(a.index),
         note: Math.max(0, Math.min(10, Math.round((Number(a.note) || 0) * 10) / 10)),
+        lieu: Utils.sanitizeText(a.lieu || ''),
         contrat: Utils.sanitizeText(a.contrat || ''),
         competencesRequises: cleanList(a.competencesRequises, 6),
         atouts: cleanList(a.atouts, 3),

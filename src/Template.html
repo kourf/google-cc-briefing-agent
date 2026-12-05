@@ -336,7 +336,7 @@
     <div style="margin-bottom: 20px;">
       <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px;">Votre tableau de candidatures</div>
       <? if (cs.yesterday) { var ydone = cs.yesterday.missingSuisse === 0 && cs.yesterday.missingFrance === 0; ?>
-      <div style="font-size: 13px; color: <?= ydone ? '#166534' : '#B45309' ?>; font-weight: 700; margin-bottom: 4px;">Objectif d’hier : Suisse <?= cs.yesterday.suisse ?>/<?= cs.yesterday.target.suisse ?> &bull; France <?= cs.yesterday.france ?>/<?= cs.yesterday.target.france ?><?= ydone ? ' — atteint' : '' ?></div>
+      <div style="font-size: 13px; color: <?= ydone ? '#166534' : '#B45309' ?>; font-weight: 700; margin-bottom: 4px;">Objectif <?= cs.yesterday.label || 'd’hier' ?> : Suisse <?= cs.yesterday.suisse ?>/<?= cs.yesterday.target.suisse ?> &bull; France <?= cs.yesterday.france ?>/<?= cs.yesterday.target.france ?><?= ydone ? ' — atteint' : '' ?></div>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 4px;">Objectif d’aujourd’hui : 3 en Suisse (Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne) et 3 en France (environ 30 min autour d’Annemasse).</div>
       <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 8px;"><?= cs.total ?> ligne<?= cs.total > 1 ? 's' : '' ?> &bull; <?= cs.toApplyCount ?> offre<?= cs.toApplyCount > 1 ? 's' : '' ?> à postuler &bull; <?= cs.toFollowUpCount ?> sans réponse depuis 7 jours ou plus</div>

@@ -73,6 +73,9 @@ const OfferMatchService = (() => {
     return u;
   };
 
+  /** Sites d'emploi dont les alertes sont déjà filtrées par région (offres sans ville gardées). */
+  const JOB_SITES = /jobup|jobs\.ch|jobscout|indeed|linkedin|jobteaser|monster|hellowork|apec|francetravail|welcometothejungle/i;
+
   const keyOf = (offer) => shortUrl(offer.url) || `${plain(offer.title)}|${plain(offer.company)}`;
   const hash = (text) => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text)).slice(0, 12);
 
@@ -88,7 +91,9 @@ const OfferMatchService = (() => {
     let added = 0;
     (offers || []).forEach((o) => {
       if (!o || !o.title) return;
-      const zone = zoneOf(o);
+      // Sans ville écrite, une offre d'un site d'emploi est gardée : l'IA lira le lieu dans la page ou le mail.
+      const unknownPlace = !String(o.location || '').trim() && JOB_SITES.test(`${o.url || ''} ${o.source || ''}`);
+      const zone = zoneOf(o) || (unknownPlace ? 'inconnue' : null);
       if (!zone) return;
       const key = keyOf(o);
       if (keys.has(key) || seen.has(hash(key))) return;
@@ -212,6 +217,16 @@ const OfferMatchService = (() => {
     analyses.forEach((a) => {
       const o = fresh[a.index - 1];
       if (!o) return;
+      // Lieu lu par l'IA quand l'alerte n'en donnait pas : écarte les offres hors des villes visées.
+      if (o.zone === 'inconnue') {
+        const place = a.lieu ? zoneOf({ title: '', location: a.lieu }) : null;
+        if (a.lieu && !place) {
+          console.log(`Offre écartée (hors de vos villes : ${a.lieu}) : ${o.title}.`);
+          return;
+        }
+        o.location = a.lieu || '';
+        o.zone = place || (/jobup|jobs\.ch|jobscout/i.test(o.url || '') ? 'suisse' : '');
+      }
       if (a.note < MIN_SCORE) {
         console.log(`Offre écartée (${a.note}/10) : ${o.title} — ${o.company || 'entreprise inconnue'}. ${a.verdict}`);
         return;
@@ -220,7 +235,7 @@ const OfferMatchService = (() => {
       out[COL.NUM] = nextNum++;
       out[COL.COMPANY] = o.company || '(à préciser)';
       out[COL.JOB] = o.title;
-      out[COL.CITY] = o.location || (o.zone === 'suisse' ? 'Suisse' : 'France');
+      out[COL.CITY] = o.location || (o.zone === 'suisse' ? 'Suisse (ville à vérifier)' : o.zone === 'france' ? 'France (ville à vérifier)' : 'Lieu à vérifier');
       out[COL.CONTRACT] = a.contrat;
       out[COL.LINK] = o.url;
       out[COL.STATUS] = STATUS.PROPOSED;

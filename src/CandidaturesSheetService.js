@@ -602,10 +602,19 @@ const CandidaturesSheetService = (() => {
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
     // Objectif : hier (pour le briefing du matin) et la semaine en cours (pour le bilan du vendredi).
     const today = dayStart(new Date(now));
-    const yesterday = new Date(today - DAY_MS / 2);
-    const yWeekday = Number(Utilities.formatDate(yesterday, tz(), 'u'));
-    if (yWeekday <= Config.JOB_TARGETS.workDays) view.yesterday = withTarget(countSent(lines, dayStart(yesterday), today), 1);
-    if (view.yesterday) delete view.yesterday.items;
+    // Dernier jour ouvré : hier, ou vendredi quand on est lundi (le week-end ne compte pas).
+    let lastDay = new Date(today - DAY_MS / 2);
+    let back = 1;
+    while (Number(Utilities.formatDate(lastDay, tz(), 'u')) > Config.JOB_TARGETS.workDays && back < 4) {
+      lastDay = new Date(lastDay.getTime() - DAY_MS);
+      back++;
+    }
+    if (Number(Utilities.formatDate(lastDay, tz(), 'u')) <= Config.JOB_TARGETS.workDays) {
+      const start = dayStart(lastDay);
+      view.yesterday = withTarget(countSent(lines, start, start + DAY_MS), 1);
+      view.yesterday.label = back === 1 ? 'd’hier' : 'de vendredi';
+      delete view.yesterday.items;
+    }
     // Semaine : du lundi à hier inclus (le briefing part à 06:00, la journée n'a pas commencé).
     const elapsed = Math.min(Number(Utilities.formatDate(new Date(now), tz(), 'u')) - 1, Config.JOB_TARGETS.workDays);
     if (elapsed > 0) {
