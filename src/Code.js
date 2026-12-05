@@ -99,9 +99,20 @@ function envoyerDebriefingDuSoir() {
   console.log('=== Débriefing du soir ===');
   try {
     const result = EveningDebriefService.sendEveningDebrief();
-    console.log(`=== Débriefing envoyé : ${result.subject} ===`);
+    console.log(result.skipped ? '=== Rien de nouveau ce soir : pas de mail ===' : `=== Débriefing envoyé : ${result.subject} ===`);
   } catch (error) {
     console.error(`Débriefing du soir : ${Utils.redactSensitive(error.stack || error.message)}`);
+  }
+}
+
+/** Essai manuel : envoie le débriefing tout de suite, même s'il n'y a rien de nouveau. */
+function testerDebriefingDuSoir() {
+  console.log('=== Essai du débriefing du soir ===');
+  try {
+    const result = EveningDebriefService.sendEveningDebrief({ force: true });
+    console.log(`=== Débriefing d'essai envoyé : ${result.subject} ===`);
+  } catch (error) {
+    console.error(`Essai du débriefing : ${Utils.redactSensitive(error.stack || error.message)}`);
   }
 }
 

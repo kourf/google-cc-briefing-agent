@@ -118,9 +118,12 @@ const EveningDebriefService = (() => {
 
   /**
    * Construit et envoie le débriefing du soir.
-   * @returns {{subject: string}}
+   * N'envoie rien s'il n'y a ni action, ni échéance, ni rendez-vous, ni nouvelle de candidature,
+   * sauf avec { force: true } (essai manuel).
+   * @param {{force?: boolean}} [options]
+   * @returns {{subject: string, skipped?: boolean}}
    */
-  const sendEveningDebrief = () => {
+  const sendEveningDebrief = (options) => {
     const now = new Date();
     const sinceSec = morningStartSec();
     const html = [];
@@ -229,6 +232,14 @@ const EveningDebriefService = (() => {
 
     const dateTitle = Utils.formatDateFrench(now);
     const todo = organized.urgentItems.length + deadlinesTomorrow.length;
+
+    // Anti-pollution : pas de mail le soir s'il n'y a rien d'utile à dire (sauf essai manuel).
+    const hasNews = todo > 0 || soon.length > 0 || moved.length > 0 || special.length > 0 ||
+      Boolean(applications && (applications.newAnswers.length > 0 || applications.toRelance.length > 0));
+    if (!hasNews && !(options && options.force)) {
+      console.log(`Débriefing du soir non envoyé : rien de nouveau à signaler (${mailCount} mail(s) sans action, aucun rendez-vous demain).`);
+      return { subject: '', skipped: true };
+    }
     const subject = `${todo > 0 ? `(${todo} point${todo > 1 ? 's' : ''} à voir) ` : ''}Mon Débriefing du soir • ${dateTitle}`;
     GmailApp.sendEmail(Config.getRecipientEmail(), subject, [`MON DÉBRIEFING DU SOIR`, dateTitle, '', ...text, 'Le briefing complet arrive demain à 06:00.'].join('\n'), {
       htmlBody: page('Mon Débriefing du soir', `Bonsoir ${Config.DEFAULTS.RECIPIENT_NAME}, voici le point de votre journée • ${dateTitle}`, html.join('')),

@@ -74,7 +74,8 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `watchdogSafetyCheck` | Filet de sécurité quotidien à 07h00 : rattrape un briefing manqué et vérifie le déclencheur du lendemain. |
 | `reparerEtActiverBriefing` | Réparation en un clic : recalibre le checkpoint, réinstalle les déclencheurs (06:00 et 07:00) et envoie un briefing de confirmation. |
 | `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos. |
-| `envoyerDebriefingDuSoir` | Chaque soir vers 21h (ou à la main pour un essai) : débriefing de la journée. |
+| `envoyerDebriefingDuSoir` | Chaque soir vers 21h : débriefing de la journée, envoyé seulement s’il y a du neuf (action, échéance, rendez-vous demain, réponse à une candidature). |
+| `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 
