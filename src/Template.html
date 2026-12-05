@@ -642,13 +642,17 @@
     <? } ?>
 
     <!-- 5 quinquies. L'ASTUCE GEMINI DU JOUR (APPRENDRE L'ÉCOSYSTÈME GEMINI PAS À PAS) -->
-    <? if (data.geminiTip) { var gt = data.geminiTip; ?>
+    <? if (data.geminiTips && data.geminiTips.length > 0) { ?>
     <div style="margin-bottom: 20px; padding: 12px 14px; background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 10px;">
-      <div style="font-size: 12px; font-weight: 700; color: #3730A3; text-transform: uppercase; letter-spacing: 0.5px;">L’astuce Gemini du jour (<?= gt.numero ?>/<?= gt.total ?>)</div>
-      <div style="font-size: 15px; font-weight: 800; color: #111827; margin: 2px 0 6px 0;"><?= gt.titre ?></div>
-      <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 4px;"><?= gt.quoi ?></div>
-      <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 6px;"><strong>Comment faire :</strong> <?= gt.comment ?></div>
-      <div style="font-size: 12.5px; color: #1E1B4B; background-color: #FFFFFF; border: 1px dashed #A5B4FC; border-radius: 6px; padding: 6px 8px;"><strong>À essayer :</strong> « <?= gt.exemple ?> »</div>
+      <div style="font-size: 12px; font-weight: 700; color: #3730A3; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Les <?= data.geminiTips.length ?> astuces Gemini du jour</div>
+      <? data.geminiTips.forEach(function (gt, gi) { ?>
+      <div style="<?= gi > 0 ? 'border-top: 1px solid #C7D2FE; padding-top: 10px; margin-top: 10px;' : '' ?>">
+        <div style="font-size: 14.5px; font-weight: 800; color: #111827; margin: 0 0 4px 0;"><?= gi + 1 ?>. <?= gt.titre ?> <span style="font-size: 11px; font-weight: 400; color: #6B7280;">(astuce <?= gt.numero ?>/<?= gt.total ?>)</span></div>
+        <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 4px;"><?= gt.quoi ?></div>
+        <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 6px;"><strong>Comment faire :</strong> <?= gt.comment ?></div>
+        <div style="font-size: 12.5px; color: #1E1B4B; background-color: #FFFFFF; border: 1px dashed #A5B4FC; border-radius: 6px; padding: 6px 8px;"><strong>À essayer :</strong> « <?= gt.exemple ?> »</div>
+      </div>
+      <? }); ?>
     </div>
     <? } ?>
 

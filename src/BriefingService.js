@@ -501,7 +501,7 @@ const BriefingService = (() => {
     const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
-    const geminiTip = safely('Astuce Gemini', () => GeminiTipsService.forDay(), null);
+    const geminiTips = safely('Astuces Gemini', () => GeminiTipsService.listForDay(), []);
 
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();
@@ -548,7 +548,7 @@ const BriefingService = (() => {
       videos,
       instructions,
       history,
-      geminiTip
+      geminiTips
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -910,9 +910,11 @@ const BriefingService = (() => {
       lines.push(`Source : Wikipédia (${h.wikiUrl}). Pour aller plus loin sur Quelle Histoire : ${h.quelleHistoireUrl}`, '');
     }
 
-    if (data.geminiTip) {
-      const t = data.geminiTip;
-      lines.push(`=== L’ASTUCE GEMINI DU JOUR (${t.numero}/${t.total}) : ${t.titre.toUpperCase()} ===`, t.quoi, `Comment faire : ${t.comment}`, `À essayer : « ${t.exemple} »`, '');
+    if (data.geminiTips && data.geminiTips.length > 0) {
+      lines.push(`=== LES ${data.geminiTips.length} ASTUCES GEMINI DU JOUR ===`);
+      data.geminiTips.forEach((t, i) => {
+        lines.push(`${i + 1}. ${t.titre} (astuce ${t.numero}/${t.total})`, t.quoi, `Comment faire : ${t.comment}`, `À essayer : « ${t.exemple} »`, '');
+      });
     }
 
     if (data.instructions && data.instructions.length > 0) {

@@ -169,5 +169,25 @@ const GeminiTipsService = (() => {
     return Object.assign({ numero: index + 1, total: TIPS.length }, TIPS[index]);
   };
 
-  return { forDay, TIPS };
+  /** Nombre d'astuces affichées chaque matin (choix de l'utilisateur : 5). */
+  const PER_DAY = 5;
+
+  /**
+   * Les astuces du jour : PER_DAY astuces qui se suivent, différentes d'un jour à l'autre
+   * (le jour suivant reprend là où la veille s'est arrêtée, puis on recommence au début).
+   * @param {Date} [date]
+   * @param {number} [count]
+   * @returns {Array<{numero: number, total: number, titre: string, quoi: string, comment: string, exemple: string}>}
+   */
+  const listForDay = (date = new Date(), count = PER_DAY) => {
+    const dayNumber = Math.floor(new Date(`${Utilities.formatDate(date, Config.DEFAULTS.TIMEZONE, 'yyyy-MM-dd')}T12:00:00Z`).getTime() / 86400000);
+    const n = Math.max(1, Math.min(count, TIPS.length));
+    const start = (((dayNumber * n) % TIPS.length) + TIPS.length) % TIPS.length;
+    return Array.from({ length: n }, (_, i) => {
+      const index = (start + i) % TIPS.length;
+      return Object.assign({ numero: index + 1, total: TIPS.length }, TIPS[index]);
+    });
+  };
+
+  return { forDay, listForDay, PER_DAY, TIPS };
 })();

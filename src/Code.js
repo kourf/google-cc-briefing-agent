@@ -108,6 +108,35 @@ function preparerOffresEtLettres() {
 }
 
 /**
+ * Phase 2 : à lancer une fois depuis l'éditeur pour donner les nouvelles autorisations
+ * (Google Tasks, écriture dans l'agenda, rangement de Gmail, Google Drive).
+ * Ne modifie rien : lit seulement, puis dit quelles autorisations sont actives.
+ */
+function activerPhase2() {
+  console.log('=== Phase 2 : vérification des nouvelles autorisations ===');
+  const check = (label, fn) => {
+    try {
+      console.log(`OK  ${label} : ${fn()}`);
+    } catch (error) {
+      console.error(`NON ${label} : ${Utils.redactSensitive(error.message)}`);
+    }
+  };
+  check('Google Tasks', () => {
+    const lists = (Tasks.Tasklists.list({ maxResults: 100 }).items || []).map((l) => l.title);
+    return `${lists.length} liste(s) : ${lists.join(', ') || 'aucune'}`;
+  });
+  check('Google Agenda', () => `agenda principal « ${CalendarApp.getDefaultCalendar().getName()} » accessible`);
+  check('Gmail (rangement)', () => `${GmailApp.getUserLabels().length} libellé(s) visibles`);
+  check('Google Drive', () => `dossier racine « ${DriveApp.getRootFolder().getName()} » accessible`);
+  check('Autorisations accordées', () => {
+    const info = JSON.parse(UrlFetchApp.fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${ScriptApp.getOAuthToken()}`).getContentText());
+    const granted = String(info.scope || '').split(' ');
+    const wanted = { tasks: 'Tasks', calendar: 'Agenda (écriture)', 'gmail.modify': 'Gmail (rangement)', drive: 'Drive' };
+    return Object.keys(wanted).map((k) => `${wanted[k]} ${granted.includes(`https://www.googleapis.com/auth/${k}`) ? 'oui' : 'NON'}`).join(' • ');
+  });
+}
+
+/**
  * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
  * préparer pour demain. Peut aussi être lancé à la main pour un essai.
  */

@@ -82,6 +82,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `mettreAuPropreSuiviCandidatures` | À lancer une fois : crée l’onglet propre « Candidatures » dans le tableau de suivi, puis le complète depuis Gmail. |
 | `reparerTableauCandidatures` | Répare le tableau des candidatures (formules, hauteur des lignes, lignes automatiques erronées ou en double). Ne touche pas aux lignes saisies à la main, sauf « Contrat » et « Infos entreprise » recalculées depuis l’onglet d’origine. |
 | `preparerOffresEtLettres` | Lance tout de suite la note sur 10 des offres en attente et la préparation des lettres pour les lignes « Go » (sinon : automatique toutes les 2 heures). N’envoie rien. |
+| `activerPhase2` | À lancer une fois : donne les autorisations de la phase 2 (Google Tasks, écriture dans l’agenda, rangement de Gmail, Google Drive) et affiche ce qui est actif. Ne modifie rien. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 
@@ -127,7 +128,7 @@ Les règles métier non négociables sont décrites dans [`AGENTS.md`](AGENTS.md
 
 ## Sécurité & confidentialité
 
-- Scopes OAuth minimaux : `gmail.readonly`, `gmail.send`, `calendar.readonly`, `youtube.readonly` (lecture de vidéos publiques uniquement), `script.external_request`, `script.scriptapp`.
+- Scopes OAuth : `gmail.readonly`, `gmail.send`, `gmail.compose` (brouillons), `gmail.modify` (ranger, sans jamais supprimer), `calendar.readonly` et `calendar` (proposer et poser des créneaux), `tasks`, `drive` (ranger, sans jamais supprimer), `spreadsheets`, `youtube.readonly` (lecture de vidéos publiques uniquement), `script.external_request`, `script.scriptapp`.
 - La clé Gemini est lue uniquement depuis les Script Properties et transmise dans l'en-tête `x-goog-api-key` (jamais dans l'URL ni dans les journaux).
 - Tout contenu extrait est nettoyé et échappé avant d'être inséré dans l'e-mail HTML.
 - Palier gratuit Gemini : les requêtes peuvent être examinées par Google. Les pièces jointes ne sont jamais transmises, et les corps d'e-mails sont tronqués et nettoyés avant envoi.
