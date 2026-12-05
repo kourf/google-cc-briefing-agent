@@ -144,6 +144,14 @@ function activerPhase2() {
 }
 
 /**
+ * Inventaire des newsletters (lecture seule) : qui t'écrit, combien de fois, combien restent non lus.
+ * Ne se désabonne de rien et ne supprime rien. Le résultat s'affiche dans le journal d'exécution.
+ */
+function listerNewsletters() {
+  return NewsletterAuditService.logReport(NewsletterAuditService.scan(60));
+}
+
+/**
  * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
  * préparer pour demain. Peut aussi être lancé à la main pour un essai.
  */
