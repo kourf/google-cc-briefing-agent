@@ -113,6 +113,8 @@ function preparerOffresEtLettres() {
  * Ne modifie rien : lit seulement, puis dit quelles autorisations sont actives.
  */
 function activerPhase2() {
+  // Redemande à Google toutes les autorisations du manifeste qui manquent (fenêtre « Autorisation nécessaire »).
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   console.log('=== Phase 2 : vérification des nouvelles autorisations ===');
   const check = (label, fn) => {
     try {
