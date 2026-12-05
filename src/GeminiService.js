@@ -998,7 +998,7 @@ const GeminiService = (() => {
     '- "sujet" : 1 phrase, de quoi parle la vidéo.',
     "- \"idees\" : 3 à 5 idées principales, 1 à 2 phrases chacune, dans l'ordre de la vidéo.",
     "- \"chiffres\" : 0 à 4 chiffres clés cités, chacun avec son contexte (ex. \"Dette publique : 3 300 milliards d'euros\").",
-    '- "aRetenir" : 1 phrase, ce que Kouroufia doit retenir.',
+    "- \"aRetenir\" : 1 phrase neutre, l'idée principale de la vidéo. Ne nomme pas le lecteur et n'écris ni « vous devez » ni « il faut » : c'est un résumé, pas un conseil.",
     '',
     ...videos.map((v, i) => `Vidéo ${i + 1} : « ${v.title} » (publiée le ${v.publishedLabel}, ${v.durationLabel})\nDescription : ${String(v.description || '').slice(0, 2500)}`)
   ].join('\n');

@@ -82,7 +82,7 @@ const GmailService = (() => {
   const POSITION_SUBJECT = /^\s*(?:ma\s+)?position\s*(?:[:：-]\s*|\s+)([^:\s].{1,39}?)\s*[.!]*\s*$/i;
 
   /** Durée de validité d'une position déclarée (jours). */
-  const POSITION_MAX_AGE_DAYS = 60;
+  const POSITION_MAX_AGE_DAYS = 14; // un déplacement dure rarement plus longtemps ; ensuite, retour à la ville par défaut
 
   /**
    * Dernière position déclarée par l'utilisateur : e-mail dont l'objet est « Position : Ville »,

@@ -98,6 +98,15 @@ const BriefingService = (() => {
         continue;
       }
 
+      // Demande d'avis ou sondage (« Évaluation de vos achats ») : jamais une action, une simple notification.
+      if (EmailClassifier.isSurveyRequest(email) && !email.deadline) {
+        const name = Utils.sanitizeText(email.senderName);
+        const entry = lowPriorityBySender.get(name) || { name, count: 0, webUrl };
+        entry.count += email.duplicateCount || 1;
+        lowPriorityBySender.set(name, entry);
+        continue;
+      }
+
       if (email.actionRequired && email.actionTitle) {
         const key = Utils.normalizeSubject(email.actionTitle) || Utils.normalizeSubject(subject);
         if (seenUrgent.has(key)) continue;
@@ -387,13 +396,14 @@ const BriefingService = (() => {
 
     DevOpsAgentService.recordCheck(`vos e-mails (${stats.totalEmails} analysé${stats.totalEmails > 1 ? 's' : ''})`, 10);
     DevOpsAgentService.recordCheck(
-      `votre agenda (${stats.todayEventsCount} rendez-vous aujourd’hui)`,
+      `votre agenda (${stats.todayEventsCount} créneau${stats.todayEventsCount > 1 ? 'x' : ''} aujourd’hui)`,
       20
     );
 
     // Nouveautés du 04/12/2026 : rendez-vous préparés, candidatures, vidéos suivies, consignes (jamais bloquants).
     const meetingPrep = safely('Préparation des rendez-vous', () => MeetingPrepService.prepare(todayEvents), []);
     const applications = safely('Candidatures', () => JobApplicationsService.forBriefing(), null);
+    const candidaturesSheet = safely('Tableau des candidatures', () => CandidaturesSheetService.forBriefing(), null);
     const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
@@ -438,6 +448,7 @@ const BriefingService = (() => {
       essentials,
       meetingPrep,
       applications,
+      candidaturesSheet,
       videos,
       instructions,
       history
@@ -487,6 +498,22 @@ const BriefingService = (() => {
       out.push(`• À relancer — ${a.company}${a.swiss ? ' (Suisse)' : ''} : « ${a.subject} », envoyée il y a ${a.days} jours sans réponse.${a.hasDraft ? ' Mail de relance prêt dans vos Brouillons Gmail : relisez-le, puis envoyez-le vous-même.' : ''}`)
     );
     out.push('');
+    return out;
+  };
+
+  /**
+   * Tableau Google Sheets des candidatures (texte brut).
+   * @param {Object|null} cs
+   * @returns {Array<string>}
+   */
+  const renderCandidaturesSheetText = (cs) => {
+    if (!cs || (cs.toApplyCount === 0 && cs.toFollowUpCount === 0 && cs.interviews.length === 0)) return [];
+    const out = ['=== VOTRE TABLEAU DE CANDIDATURES ==='];
+    out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
+    cs.interviews.forEach((l) => out.push(`• Entretien : ${l}`));
+    cs.toFollowUp.forEach((f) => out.push(`• À relancer : ${f.label} (${f.days} jours sans nouvelle${f.relanced ? ', déjà relancée une fois' : ''})`));
+    cs.toApply.forEach((l) => out.push(`• À postuler : ${l}`));
+    out.push(`Ouvrir le tableau : ${cs.url}`, '');
     return out;
   };
 
@@ -650,6 +677,7 @@ const BriefingService = (() => {
     }
 
     lines.push(...renderApplicationsText(data.applications));
+    lines.push(...renderCandidaturesSheetText(data.candidaturesSheet));
 
     if (data.sortedInfoGroups.length > 0 || data.lowPriority.total > 0) {
       lines.push('=== POUR INFORMATION (RÉCAPITULATIF DES E-MAILS REÇUS NON LUS) ===');

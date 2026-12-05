@@ -129,8 +129,19 @@ const Config = (() => {
     { id: 'UCsBPtU4hJkWNQ4kA-IsxgKw', name: 'Idriss Aberkane', handle: '@IdrissJAberkane', rubric: 'Géopolitique', shorts: false },
     { id: 'UCRCCAnVyzDTcqNYh0pDcq7Q', name: 'Finary', handle: '@Finary', rubric: 'Finance', shorts: false },
     { id: 'UC7HAOdk0vxU7LBnw8OaPVTQ', name: 'Rachel Finance', handle: '@RachelFinance1', rubric: 'Finance', shorts: false },
-    { id: 'UCw4qZ4W0vB79rdqdr2CxmfQ', name: 'Roméo Bach', handle: '@RomeoBach', rubric: 'Finance', shorts: true }
+    { id: 'UCw4qZ4W0vB79rdqdr2CxmfQ', name: 'Roméo Bach', handle: '@RomeoBach', rubric: 'Finance', shorts: true },
+    // Chaîne officielle de l'éditeur Quelle Histoire (vidéos courtes, environ 1 par mois).
+    { id: 'UCoejzfiaEjCusdpdX9W8jBQ', name: 'Quelle Histoire', handle: '@QuelleHistoire', rubric: 'Histoire', shorts: true }
   ]);
+
+  /**
+   * Tableau Google Sheets de suivi des candidatures (CandidaturesSheetService).
+   * L'onglet d'origine n'est jamais modifié : le tableau propre est l'onglet « Candidatures ».
+   */
+  const CANDIDATURES_SHEET = Object.freeze({
+    id: '18eKlQ-lhbol9OUVi-DO083d40cdA8_exGE4deWpy_iI',
+    sourceTab: 'Structurer son suivi de candidature'
+  });
 
   /**
    * Libellés canoniques des catégories d'e-mails.
@@ -394,6 +405,7 @@ const Config = (() => {
     GEMINI_MODEL_CASCADE,
     NEWS_SOURCES,
     FOLLOWED_CHANNELS,
+    CANDIDATURES_SHEET,
     EMAIL_CATEGORY,
     EMAIL_CATEGORIES,
     LOW_PRIORITY_EMAIL_CATEGORIES,

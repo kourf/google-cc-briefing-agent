@@ -278,6 +278,17 @@ const EmailClassifier = (() => {
     return /google\.com/.test(from) && text.includes(OWN_ASSISTANT_NAME);
   };
 
+  /** Demandes d'avis, sondages et enquêtes de satisfaction : jamais une vraie action à faire. */
+  const SURVEY_PATTERN = /(donnez|partagez|laissez|dites[- ]nous)[^.]{0,25}(votre |ton )?avis|votre avis (compte|nous int[ée]resse)|[ée]valu(ez|ation de vos|er votre)|enqu[êe]te de satisfaction|questionnaire|sondage|notez (votre|nos|ce)|satisfaction client|avis sur (vos|votre|nos) (r[ée]cents? )?(achats?|commandes?|s[ée]jour|exp[ée]rience)/i;
+
+  /**
+   * Vrai si l'e-mail n'est qu'une demande d'avis ou un sondage (ex. « Évaluation de vos achats récents »).
+   * @param {Object} email
+   * @returns {boolean}
+   */
+  const isSurveyRequest = (email) =>
+    SURVEY_PATTERN.test(`${email.subject || ''} ${email.actionTitle || ''} ${email.summary || ''}`);
+
   /**
    * E-mail provenant d'une plateforme d'emploi (offres à extraire pour la section dédiée).
    * @param {Object} email
@@ -295,6 +306,7 @@ const EmailClassifier = (() => {
     resolveCategory,
     buildFallbackAnalysis,
     isOwnAssistantAlert,
+    isSurveyRequest,
     isJobPlatform
   };
 })();

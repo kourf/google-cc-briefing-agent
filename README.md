@@ -48,6 +48,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `TriggerService.js` | Déclencheur exact de 06:00:00 (calcul explicite du fuseau et du changement d'heure) et watchdog de 07h00. |
 | `VideoDigestService.js` | Vidéos suivies : dernière vidéo de chaque chaîne (API YouTube), résumé Gemini, mémoire `VIDEO_DIGEST::`. |
 | `JobApplicationsService.js` | Suivi des candidatures et brouillons de relance (mémoire `JOB_APPLICATIONS`). |
+| `CandidaturesSheetService.js` | Tableau Google Sheets des candidatures : onglet propre « Candidatures » (l’onglet d’origine reste intact), complété toutes les 2 heures depuis Gmail, chiffres repris dans le briefing. Nécessite l’autorisation Google Sheets. |
 | `MeetingPrepService.js` | Mails et documents liés aux rendez-vous du jour ou du lendemain. |
 | `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. |
 | `Template.html` | E-mail HTML responsive. |
@@ -76,6 +77,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos. |
 | `envoyerDebriefingDuSoir` | Chaque soir vers 21h : débriefing de la journée, envoyé seulement s’il y a du neuf (action, échéance, rendez-vous demain, réponse à une candidature). |
 | `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |
+| `mettreAuPropreSuiviCandidatures` | À lancer une fois : crée l’onglet propre « Candidatures » dans le tableau de suivi, puis le complète depuis Gmail. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 

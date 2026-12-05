@@ -86,6 +86,7 @@ function preparerSuivisAutomatiques() {
   };
   step('Rappel d’échéance', () => EveningDebriefService.sendDeadlineAlerts());
   step('Candidatures', () => JobApplicationsService.refresh());
+  step('Tableau des candidatures', () => CandidaturesSheetService.sync());
   step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
   console.log('=== Suivis automatiques terminés ===');
@@ -103,6 +104,17 @@ function envoyerDebriefingDuSoir() {
   } catch (error) {
     console.error(`Débriefing du soir : ${Utils.redactSensitive(error.stack || error.message)}`);
   }
+}
+
+/**
+ * Tableau Google Sheets des candidatures : crée l'onglet propre « Candidatures » (l'onglet d'origine
+ * reste intact), puis le complète avec les candidatures repérées dans Gmail. À lancer une fois.
+ */
+function mettreAuPropreSuiviCandidatures() {
+  const result = CandidaturesSheetService.mettreAuPropre();
+  console.log(result.message);
+  JobApplicationsService.refresh();
+  CandidaturesSheetService.sync();
 }
 
 /** Essai manuel : envoie le débriefing tout de suite, même s'il n'y a rien de nouveau. */
