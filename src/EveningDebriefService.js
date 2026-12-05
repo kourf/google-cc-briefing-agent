@@ -111,7 +111,9 @@ const EveningDebriefService = (() => {
   /** Début de la journée analysée : l'envoi du briefing du matin (sinon 06:00 aujourd'hui). */
   const morningStartSec = () => {
     const [y, m, d] = Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd').split('-').map(Number);
-    const sixAm = Math.floor(new Date(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T06:00:00${Utilities.formatDate(new Date(), tz(), 'XXX')}`).getTime() / 1000);
+    let sixAm = Math.floor(new Date(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T06:00:00${Utilities.formatDate(new Date(), tz(), 'XXX')}`).getTime() / 1000);
+    // Lancé entre minuit et 6h (essai tardif) : la « journée » est celle d'hier.
+    if (sixAm > Date.now() / 1000) sixAm -= 86400;
     const lastRun = parseInt(PropertiesService.getScriptProperties().getProperty(Config.KEYS.LAST_BRIEFING_RUN_TIME), 10);
     return lastRun && lastRun > sixAm - 3600 ? lastRun : sixAm;
   };
