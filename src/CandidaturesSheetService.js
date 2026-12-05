@@ -22,23 +22,25 @@ const CandidaturesSheetService = (() => {
   const HEADERS = Object.freeze([
     'N°', 'Date d’envoi', 'Entreprise', 'Poste', 'Ville', 'Contrat', 'Lien de l’offre', 'Contact',
     'E-mail / LinkedIn du contact', 'Statut', 'Dernière nouvelle', 'Jours sans réponse', 'Relance conseillée le',
-    'Prochaine étape', 'Ma note (1-5)', 'Infos entreprise', 'Notes', 'Détail de l’offre', 'Origine', 'Mail (Gmail)'
+    'Prochaine étape', 'Ma note (1-5)', 'Infos entreprise', 'Notes', 'Détail de l’offre', 'Origine', 'Mail (Gmail)',
+    'Note IA /10', 'Analyse IA (atouts, manques, pièges)'
   ]);
   /** Index (0-based) des colonnes. */
   const COL = Object.freeze({
     NUM: 0, DATE: 1, COMPANY: 2, JOB: 3, CITY: 4, CONTRACT: 5, LINK: 6, CONTACT: 7, CONTACT_MAIL: 8,
     STATUS: 9, LAST_NEWS: 10, DAYS: 11, RELANCE: 12, NEXT: 13, NOTE: 14, INFOS: 15, NOTES: 16, DETAIL: 17,
-    ORIGIN: 18, MAIL: 19
+    ORIGIN: 18, MAIL: 19, SCORE: 20, ANALYSIS: 21
   });
-  const WIDTHS = [40, 95, 170, 260, 130, 140, 200, 120, 180, 110, 110, 90, 110, 220, 70, 240, 260, 260, 110, 110];
+  const WIDTHS = [40, 95, 170, 260, 130, 140, 200, 120, 180, 110, 110, 90, 110, 220, 70, 240, 260, 260, 110, 110, 80, 360];
 
   const STATUS = Object.freeze({
+    PROPOSED: 'Proposée', GO: 'Go', LETTER: 'Lettre prête',
     TODO: 'À postuler', SENT: 'Postulé', RELANCED: 'Relancé', ANSWER: 'Réponse reçue',
     INTERVIEW: 'Entretien', OFFER: 'Offre reçue', REFUSED: 'Refus', DROPPED: 'Sans suite'
   });
   const STATUS_LIST = Object.values(STATUS);
   /** Ordre de progression : un statut ne recule jamais. Refus et Sans suite sont définitifs. */
-  const RANK = { 'À postuler': 0, 'Postulé': 1, 'Relancé': 2, 'Réponse reçue': 3, 'Entretien': 4, 'Offre reçue': 5, 'Refus': 9, 'Sans suite': 9 };
+  const RANK = { 'Proposée': 0, 'Go': 0, 'Lettre prête': 0, 'À postuler': 0, 'Postulé': 1, 'Relancé': 2, 'Réponse reçue': 3, 'Entretien': 4, 'Offre reçue': 5, 'Refus': 9, 'Sans suite': 9 };
   const FROM_MAIL_STATUS = { envoyee: STATUS.SENT, reponse: STATUS.ANSWER, entretien: STATUS.INTERVIEW, refus: STATUS.REFUSED };
 
   const tz = () => Config.DEFAULTS.TIMEZONE;
@@ -168,7 +170,10 @@ const CandidaturesSheetService = (() => {
       rule(`=($J2="${STATUS.SENT}")*(N($L2)>=${days})`, '#FFEDD5'),
       rule(`=($J2="${STATUS.RELANCED}")*(N($L2)>=${days})`, '#FFEDD5'),
       rule(`=$J2="${STATUS.ANSWER}"`, '#DBEAFE'),
-      rule(`=$J2="${STATUS.TODO}"`, '#EFF6FF')
+      rule(`=$J2="${STATUS.TODO}"`, '#EFF6FF'),
+      rule(`=$J2="${STATUS.PROPOSED}"`, '#FEF9C3'),
+      rule(`=$J2="${STATUS.GO}"`, '#E0E7FF'),
+      rule(`=$J2="${STATUS.LETTER}"`, '#E0E7FF')
     ]);
   };
 
@@ -206,6 +211,35 @@ const CandidaturesSheetService = (() => {
 
     if (sheet.getFilter()) sheet.getFilter().remove();
     sheet.getRange(1, 1, Math.max(rowCount + 1, 2), HEADERS.length).createFilter();
+  };
+
+  /**
+   * Met à niveau un onglet créé avant l'arrivée des offres proposées : ajoute les colonnes
+   * « Note IA /10 » et « Analyse IA » et les nouveaux statuts (Proposée, Go, Lettre prête).
+   * Ne touche à aucune donnée existante. Idempotent.
+   */
+  const ensureColumns = (sheet) => {
+    if (sheet.getMaxColumns() < HEADERS.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), HEADERS.length - sheet.getMaxColumns());
+    const current = sheet.getRange(1, COL.SCORE + 1, 1, 2).getValues()[0];
+    if (String(current[0]).trim() === HEADERS[COL.SCORE] && String(current[1]).trim() === HEADERS[COL.ANALYSIS]) return false;
+    const rows = Math.max(sheet.getMaxRows() - 1, 1);
+    sheet.getRange(1, COL.SCORE + 1, 1, 2).setValues([[HEADERS[COL.SCORE], HEADERS[COL.ANALYSIS]]])
+      .setFontWeight('bold').setFontColor('#FFFFFF').setBackground('#1F3A5F').setVerticalAlignment('middle').setWrap(true);
+    sheet.setColumnWidth(COL.SCORE + 1, WIDTHS[COL.SCORE]);
+    sheet.setColumnWidth(COL.ANALYSIS + 1, WIDTHS[COL.ANALYSIS]);
+    sheet.getRange(2, COL.SCORE + 1, rows, 1).setNumberFormat('0.0').setHorizontalAlignment('center').setFontWeight('bold');
+    sheet.getRange(2, COL.SCORE + 1, rows, 2).setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP).setFontSize(10);
+    sheet.getRange(2, COL.STATUS + 1, rows, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation().requireValueInList(STATUS_LIST, true).setAllowInvalid(false)
+        .setHelpText('« Go » : je prépare la lettre de motivation dans vos brouillons Gmail (rien n’est envoyé).').build()
+    );
+    applyColorRules(sheet, rows + 1);
+    if (sheet.getFilter()) {
+      sheet.getFilter().remove();
+      sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 2), HEADERS.length).createFilter();
+    }
+    console.log('Tableau des candidatures : colonnes « Note IA /10 » et « Analyse IA » ajoutées, statuts Proposée / Go / Lettre prête disponibles.');
+    return true;
   };
 
   /**
@@ -265,6 +299,7 @@ const CandidaturesSheetService = (() => {
     const book = SpreadsheetApp.openById(sheetId());
     const sheet = book.getSheetByName(TAB);
     if (!sheet) return `Pas d’onglet « ${TAB} » : lancez d’abord mettreAuPropreSuiviCandidatures.`;
+    ensureColumns(sheet);
     const lastRow = sheet.getLastRow();
     if (lastRow < 2) return 'Tableau vide : rien à réparer.';
     let data = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
@@ -370,6 +405,7 @@ const CandidaturesSheetService = (() => {
       console.log('Suivi des candidatures : onglet « Candidatures » pas encore créé (lancez mettreAuPropreSuiviCandidatures).');
       return null;
     }
+    ensureColumns(sheet);
     let memory = {};
     try {
       memory = JSON.parse(PropertiesService.getScriptProperties().getProperty('JOB_APPLICATIONS') || '{}');
@@ -399,6 +435,8 @@ const CandidaturesSheetService = (() => {
         const changes = [];
         if (!String(byName.r[COL.MAIL]).trim()) changes.push([COL.MAIL, app.url]);
         if ((RANK[status] || 0) > (RANK[current] || 0) && (RANK[current] || 0) < 9) changes.push([COL.STATUS, status]);
+        // Offre proposée puis envoyée : la date d'envoi compte pour l'objectif du jour.
+        if (!toDate(byName.r[COL.DATE]) && (RANK[status] || 0) >= 1) changes.push([COL.DATE, new Date(app.sentAt)]);
         const last = toDate(byName.r[COL.LAST_NEWS]);
         if (app.answeredAt && (!last || app.answeredAt > last.getTime() + DAY_MS)) changes.push([COL.LAST_NEWS, new Date(app.answeredAt)]);
         changes.forEach(([c, v]) => sheet.getRange(byName.line, c + 1).setValue(v));
@@ -437,12 +475,105 @@ const CandidaturesSheetService = (() => {
     return { added, updated };
   };
 
-  /** Enregistre les chiffres du tableau pour le briefing (lecture rapide à 06:00). */
-  const saveView = (sheet) => {
+  // ---------------------------------------------------------------------------
+  // Objectif du jour : 3 candidatures en Suisse + 3 en France
+  // ---------------------------------------------------------------------------
+
+  /** Statuts qui prouvent que la candidature est partie. */
+  const SENT_STATUSES = new Set([STATUS.SENT, STATUS.RELANCED, STATUS.ANSWER, STATUS.INTERVIEW, STATUS.OFFER, STATUS.REFUSED, STATUS.DROPPED]);
+  const plain = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasWord = (text, words) => words.some((w) => new RegExp(`(^|[^a-z])${escapeRe(plain(w))}([^a-z]|$)`).test(text));
+
+  /**
+   * Devine le pays d'une candidature : d'abord la colonne Ville, puis les autres colonnes (domaine .ch / .fr).
+   * @param {Array} r Ligne du tableau.
+   * @returns {'suisse'|'france'|'autre'}
+   */
+  const countryOf = (r) => {
+    const T = Config.JOB_TARGETS;
+    const swiss = [...T.swissCities, ...T.swissWords];
+    const french = [...T.frenchCities, ...T.frenchWords];
+    const city = plain(r[COL.CITY]);
+    if (city) {
+      if (hasWord(city, french)) return 'france'; // « Annemasse (près de Genève) » reste en France
+      if (hasWord(city, swiss)) return 'suisse';
+    }
+    const rest = plain([r[COL.COMPANY], r[COL.JOB], r[COL.CONTACT_MAIL], r[COL.INFOS], r[COL.DETAIL]].join(' '));
+    if (hasWord(rest, swiss) || /\.ch([^a-z]|$)/.test(rest)) return 'suisse';
+    if (hasWord(rest, french.filter((w) => w !== 'Bonne')) || /\.fr([^a-z]|$)/.test(rest)) return 'france';
+    return 'autre';
+  };
+
+  /** Début du jour (minuit, heure de Paris) d'une date, en millisecondes. */
+  const dayStart = (d) => new Date(Utilities.formatDate(d, tz(), "yyyy-MM-dd'T'00:00:00XXX")).getTime();
+
+  /**
+   * Compte les candidatures envoyées entre deux instants, par pays.
+   * @returns {{suisse: number, france: number, autre: number, total: number, items: Array<{label: string, country: string}>}}
+   */
+  const countSent = (lines, fromMs, toMs) => {
+    const out = { suisse: 0, france: 0, autre: 0, total: 0, items: [] };
+    lines.forEach((r) => {
+      if (!SENT_STATUSES.has(String(r[COL.STATUS]).trim())) return;
+      const d = toDate(r[COL.DATE]);
+      if (!d || d.getTime() < fromMs || d.getTime() >= toMs) return;
+      const country = countryOf(r);
+      out[country]++;
+      out.total++;
+      out.items.push({ label: `${String(r[COL.COMPANY]).trim()}${String(r[COL.JOB]).trim() ? ` — ${String(r[COL.JOB]).trim().slice(0, 50)}` : ''}`, country });
+    });
+    return out;
+  };
+
+  /** Ajoute l'objectif et ce qu'il manque à un comptage. */
+  const withTarget = (counts, days) => {
+    const per = Config.JOB_TARGETS.perDay;
+    const target = { suisse: per.suisse * days, france: per.france * days };
+    return Object.assign(counts, {
+      target,
+      missingSuisse: Math.max(0, target.suisse - counts.suisse),
+      missingFrance: Math.max(0, target.france - counts.france)
+    });
+  };
+
+  /** Lundi 00:00 (heure de Paris) de la semaine d'une date. */
+  const mondayStart = (d) => {
+    const weekday = Number(Utilities.formatDate(d, tz(), 'u')); // 1 = lundi
+    return dayStart(new Date(d.getTime() - (weekday - 1) * DAY_MS));
+  };
+
+  /** Lignes utiles (non vides) du tableau. */
+  const readLines = (sheet) => {
     const lastRow = sheet.getLastRow();
     const data = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues() : [];
+    return data.filter((r) => String(r[COL.COMPANY]).trim() || String(r[COL.JOB]).trim());
+  };
+
+  /**
+   * Objectif du jour, lu directement dans le tableau (pour le débriefing du soir).
+   * @returns {Object|null} {suisse, france, autre, total, items, target, missingSuisse, missingFrance, week}
+   */
+  const todayProgress = () => {
+    const sheet = SpreadsheetApp.openById(sheetId()).getSheetByName(TAB);
+    if (!sheet) return null;
+    const lines = readLines(sheet);
+    const now = new Date();
+    const start = dayStart(now);
+    const today = withTarget(countSent(lines, start, start + DAY_MS), 1);
+    const weekday = Number(Utilities.formatDate(now, tz(), 'u'));
+    today.week = withTarget(countSent(lines, mondayStart(now), start + DAY_MS), Math.min(weekday, Config.JOB_TARGETS.workDays));
+    return today;
+  };
+
+  /** Une ligne lisible : « Suisse 2/3 • France 1/3 ». */
+  const progressText = (p) =>
+    `Suisse ${p.suisse}/${p.target.suisse} • France ${p.france}/${p.target.france}${p.autre > 0 ? ` • ${p.autre} sans ville reconnue (remplissez la colonne Ville)` : ''}`;
+
+  /** Enregistre les chiffres du tableau pour le briefing (lecture rapide à 06:00). */
+  const saveView = (sheet) => {
     const now = Date.now();
-    const lines = data.filter((r) => String(r[COL.COMPANY]).trim() || String(r[COL.JOB]).trim());
+    const lines = readLines(sheet);
     const label = (r) => `${String(r[COL.COMPANY]).trim()}${String(r[COL.JOB]).trim() ? ` — ${String(r[COL.JOB]).trim().slice(0, 60)}` : ''}`;
     const toFollowUp = lines
       .filter((r) => [STATUS.SENT, STATUS.RELANCED].includes(String(r[COL.STATUS]).trim()))
@@ -461,6 +592,27 @@ const CandidaturesSheetService = (() => {
       toFollowUp: toFollowUp.slice(0, 5),
       toFollowUpCount: toFollowUp.length
     };
+    // Offres proposées par l'assistant (à valider avec « Go ») et lettres prêtes dans les brouillons.
+    const proposals = lines
+      .filter((r) => String(r[COL.STATUS]).trim() === STATUS.PROPOSED)
+      .map((r) => ({ label: label(r), city: String(r[COL.CITY]).trim(), score: Number(r[COL.SCORE]) || 0, url: String(r[COL.LINK]).trim() }))
+      .sort((a, b) => b.score - a.score);
+    view.proposals = proposals.slice(0, 6);
+    view.proposalsCount = proposals.length;
+    view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
+    // Objectif : hier (pour le briefing du matin) et la semaine en cours (pour le bilan du vendredi).
+    const today = dayStart(new Date(now));
+    const yesterday = new Date(today - DAY_MS / 2);
+    const yWeekday = Number(Utilities.formatDate(yesterday, tz(), 'u'));
+    if (yWeekday <= Config.JOB_TARGETS.workDays) view.yesterday = withTarget(countSent(lines, dayStart(yesterday), today), 1);
+    if (view.yesterday) delete view.yesterday.items;
+    // Semaine : du lundi à hier inclus (le briefing part à 06:00, la journée n'a pas commencé).
+    const elapsed = Math.min(Number(Utilities.formatDate(new Date(now), tz(), 'u')) - 1, Config.JOB_TARGETS.workDays);
+    if (elapsed > 0) {
+      view.week = withTarget(countSent(lines, mondayStart(new Date(now)), today), elapsed);
+      view.week.days = elapsed;
+      delete view.week.items;
+    }
     try {
       PropertiesService.getScriptProperties().setProperty(VIEW_KEY, JSON.stringify(view));
     } catch (error) {
@@ -488,7 +640,16 @@ const CandidaturesSheetService = (() => {
     reparer,
     sync,
     forBriefing,
+    todayProgress,
+    progressText,
+    /** Outils partagés avec OfferMatchService (offres proposées, lettres). */
+    sheetTools: Object.freeze({
+      open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),
+      HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify
+    }),
     // exposés pour les tests locaux
+    _countryOf: countryOf,
+    _countSent: countSent,
     _cleanRow: cleanRow,
     _toDate: toDate,
     _sameCompany: sameCompany,

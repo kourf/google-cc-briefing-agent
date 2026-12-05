@@ -49,6 +49,8 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `VideoDigestService.js` | Vidéos suivies : dernière vidéo de chaque chaîne (API YouTube), résumé Gemini, mémoire `VIDEO_DIGEST::`. |
 | `JobApplicationsService.js` | Suivi des candidatures et brouillons de relance (mémoire `JOB_APPLICATIONS`). |
 | `CandidaturesSheetService.js` | Tableau Google Sheets des candidatures : onglet propre « Candidatures » (l’onglet d’origine reste intact), complété toutes les 2 heures depuis Gmail, chiffres repris dans le briefing. Nécessite l’autorisation Google Sheets. |
+| `OfferMatchService.js` | Offres proposées : garde les offres reçues dans les villes visées (Suisse : Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne ; France : environ 30 min autour d’Annemasse), les fait noter sur 10 par Gemini selon le CV (propriété `CV_TEXT`), ajoute au tableau celles notées 6 ou plus (statut « Proposée »). Statut « Go » : lettre de motivation rangée dans les brouillons Gmail, jamais envoyée. |
+| `GeminiTipsService.js` | L’astuce Gemini du jour : une fonction de Gemini et de l’écosystème Google expliquée simplement, avec un exemple à copier (rotation quotidienne, sans appel à l’IA). |
 | `MeetingPrepService.js` | Mails et documents liés aux rendez-vous du jour ou du lendemain. |
 | `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. |
 | `Template.html` | E-mail HTML responsive. |
@@ -79,6 +81,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |
 | `mettreAuPropreSuiviCandidatures` | À lancer une fois : crée l’onglet propre « Candidatures » dans le tableau de suivi, puis le complète depuis Gmail. |
 | `reparerTableauCandidatures` | Répare le tableau des candidatures (formules, hauteur des lignes, lignes automatiques erronées ou en double). Ne touche pas aux lignes saisies à la main, sauf « Contrat » et « Infos entreprise » recalculées depuis l’onglet d’origine. |
+| `preparerOffresEtLettres` | Lance tout de suite la note sur 10 des offres en attente et la préparation des lettres pour les lignes « Go » (sinon : automatique toutes les 2 heures). N’envoie rien. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 

@@ -204,6 +204,32 @@ const Config = (() => {
     maxOffers: 10
   });
 
+  /**
+   * Objectif quotidien de candidatures : 3 en Suisse et 3 en France (zone d'environ 30 min autour d'Annemasse).
+   * swissCities / frenchCities : villes visées (affichage et tri des offres).
+   * swissWords / frenchWords : mots qui permettent de deviner le pays d'une candidature.
+   * @type {Readonly<Object>}
+   */
+  const JOB_TARGETS = Object.freeze({
+    perDay: Object.freeze({ suisse: 3, france: 3 }),
+    workDays: 5,
+    swissCities: Object.freeze(['Morges', 'Nyon', 'Genève', 'Fribourg', 'Neuchâtel', 'Berne']),
+    frenchCities: Object.freeze([
+      'Annemasse', 'Gaillard', 'Ville-la-Grand', 'Ambilly', 'Étrembières', 'Vétraz-Monthoux', 'Cranves-Sales',
+      'Saint-Cergues', 'Juvigny', 'Machilly', 'Lucinges', 'Bonne', 'Arthaz-Pont-Notre-Dame', 'Monnetier-Mornex',
+      'Reignier-Ésery', 'Reignier', 'Collonges-sous-Salève', 'Archamps', 'Saint-Julien-en-Genevois', 'Neydens',
+      'Douvaine', 'Bons-en-Chablais', 'Fillinges', 'Contamine-sur-Arve', 'Findrol', 'Bonneville',
+      'La Roche-sur-Foron', 'Viry', 'Valleiry', 'Thoiry', 'Saint-Genis-Pouilly', 'Ferney-Voltaire'
+    ]),
+    swissWords: Object.freeze([
+      'suisse', 'switzerland', 'schweiz', 'genève', 'geneve', 'geneva', 'lausanne', 'vaud', 'nyon', 'rolle', 'morges',
+      'montreux', 'vevey', 'yverdon', 'fribourg', 'neuchâtel', 'neuchatel', 'valais', 'sion', 'berne', 'bern', 'zurich',
+      'zürich', 'bâle', 'basel', 'lucerne', 'lugano', 'carouge', 'meyrin', 'plan-les-ouates', 'romandie', 'gland',
+      'vernier', 'lancy', 'onex', 'thônex', 'chêne-bourg'
+    ]),
+    frenchWords: Object.freeze(['france', 'haute-savoie', 'auvergne-rhône-alpes', 'annecy', 'thonon', 'évian', 'cluses'])
+  });
+
 
   /**
    * Anciens libellés encore susceptibles d'apparaître (historique, prompts antérieurs).
@@ -410,6 +436,7 @@ const Config = (() => {
     EMAIL_CATEGORIES,
     LOW_PRIORITY_EMAIL_CATEGORIES,
     JOB_PROFILE,
+    JOB_TARGETS,
     NEWS_CATEGORIES,
     KNOWN_ACCOUNTS,
     getScriptProperty,

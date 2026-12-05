@@ -319,6 +319,80 @@ const GmailService = (() => {
     return { messages, pdfs, addresses };
   };
 
+  /** Objet d'un mail qui prouve qu'une étape est faite : paiement reçu, confirmation, accusé de réception. */
+  const PROOF_PATTERN = /paiement|pay[ée]|r[èe]glement|virement|re[çc]u|quittance|confirm|accus[ée] de r[ée]ception|bien enregistr|attestation|valid[ée]|rembours|transaction|sold[ée]/i;
+  /** Mails de banque récents qui parlent d'un virement ou d'un paiement envoyé. */
+  const BANK_PROOF_QUERY = 'newer_than:14d (from:revolut.com OR from:societegenerale.fr OR from:paypal.fr OR from:paypal.com OR from:wise.com OR from:boursobank.com OR from:qonto.com OR from:lydia-app.com) (virement OR paiement OR envoyé OR transfert)';
+  /** Mots trop courants pour reconnaître un organisme dans un relevé bancaire. */
+  const GENERIC_NAME_WORDS = /^(?:cabinet|service|services|client|clients|france|groupe|contact|noreply|notification|notifications|banque|huissier|huissiers|justice|recouvrement|avocat|avocats|commissaire|support|compte|equipe|bonjour|direction|centre|public|publique|national|nationale|agence|etude|etudes|office|societe)$/;
+  const LINK_MAX_PER_FILE = 3;
+  /** Messageries personnelles : le domaine ne désigne pas un organisme. */
+  const WEBMAIL_DOMAINS = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|icloud|me|orange|wanadoo|free|sfr|laposte|gmx|bluewin|proton|protonmail)\./;
+
+  const plainText = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  /** Mots distinctifs d'un organisme (nom de l'expéditeur et domaine), pour le retrouver dans un mail de banque. */
+  const nameTokens = (entry) => {
+    const base = /\./.test(entry.key) ? entry.key.split('.')[0] : '';
+    return [...new Set(plainText(`${entry.sender} ${base}`).split(/[^a-z0-9]+/))]
+      .filter((w) => w.length >= 5 && !GENERIC_NAME_WORDS.test(w));
+  };
+
+  /**
+   * Rattache aux dossiers les mails qui prouvent qu'une étape est faite, même hors libellé :
+   * 1) confirmation ou reçu venus du même organisme (objet du mail) ;
+   * 2) mail de banque (virement, paiement) qui cite le nom de l'organisme.
+   * Le dossier change alors d'empreinte : l'IA le relit et le met à jour (« réglé », prochaine étape…).
+   *
+   * @param {Map<string, Object>} byOrganisation Dossiers en cours (modifiés sur place).
+   * @param {Set<string>} knownThreadIds Fils déjà rattachés (libellé), jamais ajoutés deux fois.
+   */
+  const linkProofMails = (byOrganisation, knownThreadIds) => {
+    let bank = null;
+    const bankMails = () => {
+      if (bank) return bank;
+      try {
+        const threads = GmailApp.search(BANK_PROOF_QUERY, 0, 15);
+        bank = GmailApp.getMessagesForThreads(threads).map((msgs, i) => ({
+          thread: threads[i],
+          msgs,
+          text: plainText(msgs.map((m) => `${m.getSubject()} ${m.getPlainBody().slice(0, 1500)}`).join(' '))
+        }));
+      } catch (error) {
+        console.warn(`Dossiers urgents : mails de banque illisibles — ${error.message}`);
+        bank = [];
+      }
+      return bank;
+    };
+    byOrganisation.forEach((entry) => {
+      let linked = 0;
+      const add = (thread, msgs) => {
+        if (linked >= LINK_MAX_PER_FILE || knownThreadIds.has(thread.getId())) return;
+        knownThreadIds.add(thread.getId());
+        msgs.forEach((m) => entry.messages.push(m));
+        entry.count += 1;
+        entry.linkedProofs = (entry.linkedProofs || 0) + 1;
+        linked++;
+        const d = thread.getLastMessageDate();
+        if (d && (!entry.lastDate || d.getTime() > entry.lastDate.getTime())) entry.lastDate = d;
+      };
+      if (/\./.test(entry.key) && !WEBMAIL_DOMAINS.test(entry.key)) {
+        try {
+          const threads = GmailApp.search(`from:${entry.key} newer_than:21d`, 0, 6)
+            .filter((t) => !knownThreadIds.has(t.getId()) && PROOF_PATTERN.test(t.getFirstMessageSubject() || ''));
+          if (threads.length > 0) GmailApp.getMessagesForThreads(threads).forEach((msgs, i) => add(threads[i], msgs));
+        } catch (error) {
+          console.warn(`Dossiers urgents : recherche des confirmations de ${entry.key} impossible — ${error.message}`);
+        }
+      }
+      const names = nameTokens(entry);
+      if (names.length === 0) return;
+      bankMails().forEach((b) => {
+        if (names.some((n) => new RegExp(`(^|[^a-z0-9])${n}([^a-z0-9]|$)`).test(b.text))) add(b.thread, b.msgs);
+      });
+    });
+  };
+
   /**
    * Dossiers urgents en cours : fils rangés sous le libellé Config.DEFAULTS.URGENT_LABEL,
    * regroupés par organisme (huissier, Qonto, Urssaf, impôts…), du plus récent au plus ancien.
@@ -361,6 +435,9 @@ const GmailService = (() => {
         byOrganisation.set(key, entry);
       });
 
+      // Preuves arrivées hors libellé (paiement reçu, confirmation, virement bancaire).
+      linkProofMails(byOrganisation, new Set(threads.map((t) => t.getId())));
+
       // Ancienneté en jours calendaires (fuseau du script) : « aujourd'hui », « hier », « il y a N jours ».
       const tz = Config.DEFAULTS.TIMEZONE;
       const today = Utils.dayNumber(new Date());
@@ -379,6 +456,7 @@ const GmailService = (() => {
           count: e.count,
           unread: e.unread,
           subject: e.subject,
+          linkedProofs: e.linkedProofs || 0,
           lastDate: e.lastDate,
           lastDateFormatted: Utilities.formatDate(e.lastDate, tz, 'dd/MM/yyyy'),
           ageLabel: ageLabel(e.lastDate),
@@ -524,6 +602,9 @@ const GmailService = (() => {
     getUrgentFiles,
     senderAddress,
     organisationOf,
-    OWN_REPORT_SUBJECT
+    OWN_REPORT_SUBJECT,
+    // exposés pour les tests locaux
+    _linkProofMails: linkProofMails,
+    _nameTokens: nameTokens
   };
 })();

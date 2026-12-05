@@ -67,6 +67,9 @@
         </tr>
       </table>
       <? if (wr.journalNote) { ?><div style="font-size: 11.5px; color: #6B7280; margin-bottom: 8px;"><?= wr.journalNote ?></div><? } ?>
+      <? if (wr.candidatures) { var wc = wr.candidatures; ?>
+      <div style="font-size: 12.5px; color: #374151; margin-bottom: 8px;"><strong>Candidatures envoyées (lundi à hier, <?= wc.days ?> jour<?= wc.days > 1 ? 's' : '' ?>) :</strong> Suisse <?= wc.suisse ?>/<?= wc.target.suisse ?> &bull; France <?= wc.france ?>/<?= wc.target.france ?><? if (wc.autre > 0) { ?> &bull; <?= wc.autre ?> sans ville reconnue<? } ?></div>
+      <? } ?>
 
       <? if (wr.movedFiles.length > 0) { ?>
       <div style="font-size: 13px; font-weight: 700; color: #111827; margin: 8px 0 4px 0;">Dossiers qui ont bougé cette semaine</div>
@@ -329,10 +332,25 @@
     <? } ?>
 
     <!-- 1 quinquies. TABLEAU GOOGLE SHEETS DES CANDIDATURES -->
-    <? var cs = data.candidaturesSheet; if (cs && (cs.toApplyCount > 0 || cs.toFollowUpCount > 0 || cs.interviews.length > 0)) { ?>
+    <? var cs = data.candidaturesSheet; if (cs && (cs.toApplyCount > 0 || cs.toFollowUpCount > 0 || cs.interviews.length > 0 || cs.yesterday || cs.proposalsCount > 0 || (cs.letters && cs.letters.length > 0))) { ?>
     <div style="margin-bottom: 20px;">
       <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px;">Votre tableau de candidatures</div>
+      <? if (cs.yesterday) { var ydone = cs.yesterday.missingSuisse === 0 && cs.yesterday.missingFrance === 0; ?>
+      <div style="font-size: 13px; color: <?= ydone ? '#166534' : '#B45309' ?>; font-weight: 700; margin-bottom: 4px;">Objectif d’hier : Suisse <?= cs.yesterday.suisse ?>/<?= cs.yesterday.target.suisse ?> &bull; France <?= cs.yesterday.france ?>/<?= cs.yesterday.target.france ?><?= ydone ? ' — atteint' : '' ?></div>
+      <div style="font-size: 12px; color: #6B7280; margin-bottom: 4px;">Objectif d’aujourd’hui : 3 en Suisse (Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne) et 3 en France (environ 30 min autour d’Annemasse).</div>
+      <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 8px;"><?= cs.total ?> ligne<?= cs.total > 1 ? 's' : '' ?> &bull; <?= cs.toApplyCount ?> offre<?= cs.toApplyCount > 1 ? 's' : '' ?> à postuler &bull; <?= cs.toFollowUpCount ?> sans réponse depuis 7 jours ou plus</div>
+      <? if (cs.proposalsCount > 0) { ?>
+      <div style="font-size: 13px; font-weight: 700; color: #854D0E; margin: 6px 0 4px 0;">Offres que je vous propose (<?= cs.proposalsCount ?>) — mettez « Go » dans le tableau pour que je prépare la lettre</div>
+      <ul style="margin: 0 0 6px 0; padding-left: 18px;">
+        <? for (var pi = 0; pi < cs.proposals.length; pi++) { var pr = cs.proposals[pi]; ?>
+        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #854D0E;"><?= String(pr.score).replace('.', ',') ?>/10</strong> &mdash; <? if (pr.url) { ?><a href="<?= pr.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;"><?= pr.label ?></a><? } else { ?><?= pr.label ?><? } ?><? if (pr.city) { ?> <span style="color: #6B7280;">(<?= pr.city ?>)</span><? } ?></li>
+        <? } ?>
+      </ul>
+      <? } ?>
+      <? if (cs.letters && cs.letters.length > 0) { ?>
+      <div style="font-size: 12.5px; color: #3730A3; margin: 4px 0 6px 0;"><strong>Lettres prêtes dans vos brouillons Gmail :</strong> <?= cs.letters.join(' ; ') ?>. Relisez, joignez votre CV, envoyez.</div>
+      <? } ?>
       <ul style="margin: 0; padding-left: 18px;">
         <? for (var ci = 0; ci < cs.interviews.length; ci++) { ?>
         <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #047857;">Entretien</strong> &mdash; <?= cs.interviews[ci] ?></li>
@@ -397,6 +415,20 @@
       <div style="font-size: 12.5px; color: #4B5563; margin: 0 0 10px 0; padding: 8px 12px; background-color: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px;">
         <strong>Journée type :</strong> <?= data.routine.count ?> créneaux<? if (data.routine.start) { ?> de <?= data.routine.start ?> à <?= data.routine.end ?><? } ?>.
         <?= data.todaySpecialCount > 0 ? data.todaySpecialCount + ' rendez-vous en dehors de votre journée type (en couleur ci-dessous).' : 'Aucun rendez-vous en dehors de votre journée type.' ?>
+      </div>
+      <? } ?>
+      <? if (data.dayChanges && data.dayChanges.length > 0) { ?>
+      <div style="font-size: 12.5px; color: #374151; margin: 0 0 10px 0; padding: 8px 12px; background-color: #FFF7ED; border: 1px solid #FED7AA; border-radius: 6px;">
+        <strong style="color: #9A3412;">Journée réorganisée</strong>
+        <? for (var dc = 0; dc < data.dayChanges.length; dc++) { var chg = data.dayChanges[dc]; ?>
+        <div style="margin-top: 4px;"><strong><?= chg.rdv ?></strong><?= chg.travel ? ' (trajet compris)' : '' ?> remplace :</div>
+        <ul style="margin: 2px 0 0 0; padding-left: 18px;">
+          <? for (var sk = 0; sk < chg.skipped.length; sk++) { var skp = chg.skipped[sk]; ?>
+          <li><?= skp.title ?> (<?= skp.time ?>) &rarr; <?= skp.moveTo ? 'à décaler vers ' + skp.moveTo : 'pas de créneau libre aujourd’hui, à reporter' ?></li>
+          <? } ?>
+        </ul>
+        <? } ?>
+        <div style="font-size: 11px; color: #9CA3AF; margin-top: 4px;">Simple proposition : votre agenda n’a pas été modifié.</div>
       </div>
       <? } ?>
       <? if (!data.todayEvents || data.todayEvents.length === 0) { ?>
@@ -606,6 +638,17 @@
       <? if (hf.leSaviezVous) { ?><div style="font-size: 12.5px; color: #92400E; margin-bottom: 4px;"><strong>Le saviez-vous ?</strong> <?= hf.leSaviezVous ?></div><? } ?>
       <? if (hf.pourquoiImportant) { ?><div style="font-size: 12.5px; color: #374151; margin-bottom: 6px;"><strong>Pourquoi c’est important :</strong> <?= hf.pourquoiImportant ?></div><? } ?>
       <div style="font-size: 11.5px; color: #6B7280;">Source : <a href="<?= hi.wikiUrl ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;">Wikipédia</a> &bull; <a href="<?= hi.quelleHistoireUrl ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;">Chercher ce personnage sur Quelle Histoire</a></div>
+    </div>
+    <? } ?>
+
+    <!-- 5 quinquies. L'ASTUCE GEMINI DU JOUR (APPRENDRE L'ÉCOSYSTÈME GEMINI PAS À PAS) -->
+    <? if (data.geminiTip) { var gt = data.geminiTip; ?>
+    <div style="margin-bottom: 20px; padding: 12px 14px; background-color: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 10px;">
+      <div style="font-size: 12px; font-weight: 700; color: #3730A3; text-transform: uppercase; letter-spacing: 0.5px;">L’astuce Gemini du jour (<?= gt.numero ?>/<?= gt.total ?>)</div>
+      <div style="font-size: 15px; font-weight: 800; color: #111827; margin: 2px 0 6px 0;"><?= gt.titre ?></div>
+      <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 4px;"><?= gt.quoi ?></div>
+      <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 6px;"><strong>Comment faire :</strong> <?= gt.comment ?></div>
+      <div style="font-size: 12.5px; color: #1E1B4B; background-color: #FFFFFF; border: 1px dashed #A5B4FC; border-radius: 6px; padding: 6px 8px;"><strong>À essayer :</strong> « <?= gt.exemple ?> »</div>
     </div>
     <? } ?>
 

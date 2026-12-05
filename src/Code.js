@@ -87,9 +87,24 @@ function preparerSuivisAutomatiques() {
   step('Rappel d’échéance', () => EveningDebriefService.sendDeadlineAlerts());
   step('Candidatures', () => JobApplicationsService.refresh());
   step('Tableau des candidatures', () => CandidaturesSheetService.sync());
+  step('Offres proposées et lettres', () => OfferMatchService.run());
   step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
   console.log('=== Suivis automatiques terminés ===');
+}
+
+/**
+ * Lance tout de suite l'analyse des offres en attente (note sur 10) et la préparation des lettres
+ * pour les lignes marquées « Go » dans le tableau. N'envoie rien : les lettres vont dans les brouillons.
+ */
+function preparerOffresEtLettres() {
+  console.log('=== Offres proposées et lettres de motivation ===');
+  try {
+    const result = OfferMatchService.run();
+    console.log(JSON.stringify(result));
+  } catch (error) {
+    console.error(`Offres proposées : ${Utils.redactSensitive(error.stack || error.message)}`);
+  }
 }
 
 /**

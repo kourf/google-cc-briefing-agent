@@ -187,6 +187,14 @@ const WeeklyReviewService = (() => {
       actions: actions.slice(0, MAX_ACTIONS),
       offers: week.reduce((n, e) => n + (Number(e.offers) || 0), 0),
       bestOffers: bestOffers.slice(0, MAX_OFFERS),
+      candidatures: (() => {
+        try {
+          const cs = CandidaturesSheetService.forBriefing();
+          return cs && cs.week ? cs.week : null;
+        } catch {
+          return null;
+        }
+      })(),
       movedFiles,
       deadlines: upcomingDeadlines(urgentFiles, FRIDAY_DEADLINE_DAYS)
     };

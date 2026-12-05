@@ -137,6 +137,7 @@ const CalendarService = (() => {
       isAllDay,
       isRecurring,
       startTime,
+      endTime,
       startFormatted: isAllDay ? '' : Utils.formatTime(startTime),
       endFormatted: isAllDay ? '' : Utils.formatTime(endTime),
       timeFormatted: isAllDay ? 'Toute la journée' : `${Utils.formatTime(startTime)} - ${Utils.formatTime(endTime)}`,

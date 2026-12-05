@@ -178,6 +178,12 @@ const BriefingService = (() => {
       .map((c) => ({ name: c.name, items: grouped[c.name] }));
 
     const lowSenders = [...lowPriorityBySender.values()].sort((a, b) => b.count - a.count);
+    // Les offres des villes visées sont gardées pour être notées sur 10 (OfferMatchService).
+    try {
+      OfferMatchService.remember(rawOffers);
+    } catch (error) {
+      console.warn(`Offres proposées : mémorisation impossible — ${error.message}`);
+    }
     return {
       urgentItems,
       jobOffers: Object.assign(rankJobOffers(rawOffers), { otherEmails: jobEmails }),
@@ -256,6 +262,75 @@ const BriefingService = (() => {
   /** En dessous de ce nombre de créneaux habituels, l'agenda est affiché en entier. */
   const MIN_ROUTINE_TO_COMPACT = 3;
 
+  /** Marge de trajet avant et après un rendez-vous sur place (minutes). */
+  const TRAVEL_BUFFER_MIN = 45;
+  /** Les créneaux déplacés sont proposés avant cette heure. */
+  const DAY_END_HOUR = 21;
+
+  /**
+   * Journée réorganisée : quand un vrai rendez-vous tombe sur des créneaux de la journée type,
+   * liste les créneaux qui sautent et propose pour chacun le premier trou libre plus tard dans la journée.
+   * Simple proposition : l'agenda n'est jamais modifié.
+   * @param {Array<Object>} events Événements d'une journée (isRoutine, startTime, endTime).
+   * @returns {Array<{rdv: string, travel: boolean, skipped: Array<{title: string, time: string, moveTo: string}>}>}
+   */
+  const planDayChanges = (events) => {
+    const timed = (events || []).filter((e) => !e.isAllDay && e.startTime && e.endTime);
+    const routine = timed.filter((e) => e.isRoutine);
+    const special = timed.filter((e) => !e.isRoutine);
+    if (routine.length === 0 || special.length === 0) return [];
+    const MIN = 60000;
+    const QUARTER = 15 * MIN;
+    // Plages occupées : rendez-vous (avec trajet s'ils sont sur place) + créneaux habituels conservés.
+    const blocked = special.map((e) => {
+      const pad = e.isPhysical ? TRAVEL_BUFFER_MIN * MIN : 0;
+      return { e, from: e.startTime.getTime() - pad, to: e.endTime.getTime() + pad };
+    });
+    const skippedSet = new Set();
+    const changes = blocked
+      .map((b) => {
+        const hit = routine.filter((r) => r.startTime.getTime() < b.to && r.endTime.getTime() > b.from);
+        hit.forEach((r) => skippedSet.add(r));
+        return { b, hit };
+      })
+      .filter((c) => c.hit.length > 0);
+    if (changes.length === 0) return [];
+
+    const busy = [
+      ...blocked.map((b) => [b.from, b.to]),
+      ...routine.filter((r) => !skippedSet.has(r)).map((r) => [r.startTime.getTime(), r.endTime.getTime()])
+    ];
+    const dayEnd = (d) => {
+      const end = new Date(d.getTime());
+      end.setHours(DAY_END_HOUR, 0, 0, 0);
+      return end.getTime();
+    };
+    const findGap = (after, minutes, limit) => {
+      const need = minutes * MIN;
+      let t = Math.ceil(after / QUARTER) * QUARTER;
+      while (t + need <= limit) {
+        const clash = busy.find(([f, to]) => f < t + need && to > t);
+        if (!clash) return t;
+        t = Math.ceil(clash[1] / QUARTER) * QUARTER;
+      }
+      return null;
+    };
+    return changes.map(({ b, hit }) => ({
+      rdv: `${b.e.title} (${b.e.startFormatted} - ${b.e.endFormatted})`,
+      travel: Boolean(b.e.isPhysical),
+      skipped: hit.map((r) => {
+        const minutes = Math.max(15, Math.round((r.endTime.getTime() - r.startTime.getTime()) / MIN));
+        const slot = findGap(b.to, minutes, dayEnd(r.startTime));
+        if (slot !== null) busy.push([slot, slot + minutes * MIN]);
+        return {
+          title: r.title,
+          time: `${r.startFormatted} - ${r.endFormatted}`,
+          moveTo: slot !== null ? `${Utils.formatTime(new Date(slot))} - ${Utils.formatTime(new Date(slot + minutes * MIN))}` : ''
+        };
+      })
+    }));
+  };
+
   /**
    * Agenda du jour détaillé créneau par créneau (journée type comprise). Les rendez-vous
    * inhabituels sont mis en avant ; pour demain, seuls les rendez-vous inhabituels sont listés.
@@ -289,7 +364,9 @@ const BriefingService = (() => {
         : null,
       tomorrowSpecial: tomorrow.special.slice(0, max),
       tomorrowExtraCount: Math.max(0, tomorrow.special.length - max),
-      tomorrowRoutineCount: tomorrow.routine.length
+      tomorrowRoutineCount: tomorrow.routine.length,
+      todayChanges: planDayChanges(agenda.todayEvents),
+      tomorrowChanges: planDayChanges(agenda.tomorrowEvents)
     };
   };
 
@@ -407,6 +484,7 @@ const BriefingService = (() => {
     const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
+    const geminiTip = safely('Astuce Gemini', () => GeminiTipsService.forDay(), null);
 
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();
@@ -435,6 +513,7 @@ const BriefingService = (() => {
       todaySpecialCount: agendaView.todaySpecialCount,
       calendarUrl: Utils.buildCalendarUrl(now),
       routine: agendaView.routine,
+      dayChanges: agendaView.todayChanges,
       tomorrowEvents: agendaView.tomorrowSpecial,
       tomorrowExtraCount: agendaView.tomorrowExtraCount,
       tomorrowRoutineCount: agendaView.tomorrowRoutineCount,
@@ -451,7 +530,8 @@ const BriefingService = (() => {
       candidaturesSheet,
       videos,
       instructions,
-      history
+      history,
+      geminiTip
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -507,13 +587,39 @@ const BriefingService = (() => {
    * @returns {Array<string>}
    */
   const renderCandidaturesSheetText = (cs) => {
-    if (!cs || (cs.toApplyCount === 0 && cs.toFollowUpCount === 0 && cs.interviews.length === 0)) return [];
+    if (!cs || (cs.toApplyCount === 0 && cs.toFollowUpCount === 0 && cs.interviews.length === 0 && !cs.yesterday && !cs.proposalsCount && !(cs.letters && cs.letters.length))) return [];
     const out = ['=== VOTRE TABLEAU DE CANDIDATURES ==='];
+    if (cs.yesterday) {
+      out.push(`Objectif d’hier : Suisse ${cs.yesterday.suisse}/${cs.yesterday.target.suisse} • France ${cs.yesterday.france}/${cs.yesterday.target.france}.`);
+      out.push('Objectif d’aujourd’hui : 3 en Suisse (Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne) et 3 en France (environ 30 min autour d’Annemasse).');
+    }
     out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
+    if (cs.proposalsCount > 0) {
+      out.push(`Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
+      cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.url ? ` — ${p.url}` : ''}`));
+    }
+    if (cs.letters && cs.letters.length > 0) out.push(`Lettres prêtes dans vos brouillons Gmail : ${cs.letters.join(' ; ')}.`);
     cs.interviews.forEach((l) => out.push(`• Entretien : ${l}`));
     cs.toFollowUp.forEach((f) => out.push(`• À relancer : ${f.label} (${f.days} jours sans nouvelle${f.relanced ? ', déjà relancée une fois' : ''})`));
     cs.toApply.forEach((l) => out.push(`• À postuler : ${l}`));
     out.push(`Ouvrir le tableau : ${cs.url}`, '');
+    return out;
+  };
+
+  /**
+   * Journée réorganisée (texte brut).
+   * @param {Array<Object>} changes Résultat de planDayChanges.
+   * @param {string} title
+   * @returns {Array<string>}
+   */
+  const renderDayChangesText = (changes, title) => {
+    if (!changes || changes.length === 0) return [];
+    const out = [`${title} :`];
+    changes.forEach((c) => {
+      out.push(`• ${c.rdv}${c.travel ? ' (trajet compris)' : ''} remplace :`);
+      c.skipped.forEach((s) => out.push(`  - ${s.title} (${s.time})${s.moveTo ? ` -> à décaler vers ${s.moveTo}` : ' -> pas de créneau libre ce jour-là, à reporter'}`));
+    });
+    out.push('(Simple proposition : votre agenda n’a pas été modifié.)');
     return out;
   };
 
@@ -575,6 +681,7 @@ const BriefingService = (() => {
       if (w.kind === 'friday') {
         if (w.journalNote) lines.push(w.journalNote);
         lines.push(`Cette semaine : ${w.emails} e-mail(s) analysé(s), ${w.actionsCount} action(s) demandée(s), ${w.offers} offre(s) d’emploi reçue(s).`);
+        if (w.candidatures) lines.push(`Candidatures envoyées (lundi à hier) : Suisse ${w.candidatures.suisse}/${w.candidatures.target.suisse} • France ${w.candidatures.france}/${w.candidatures.target.france}.`);
         if (w.movedFiles.length > 0) {
           lines.push('Dossiers qui ont bougé :');
           w.movedFiles.forEach((f) => lines.push(`  - [${f.levelLabel}] ${f.sender} : ${f.etat}`));
@@ -702,6 +809,7 @@ const BriefingService = (() => {
         : 'Aucun rendez-vous en dehors de votre journée type.';
       lines.push(`Journée type : ${data.routine.count} créneaux${span}. ${special}`);
     }
+    lines.push(...renderDayChangesText(data.dayChanges, 'Journée réorganisée'));
     if (data.todayEvents.length === 0) lines.push('Aucun rendez-vous programmé aujourd’hui.');
     for (const ev of data.todayEvents) {
       const duration = ev.durationFormatted ? ` (${ev.durationFormatted})` : '';
@@ -785,6 +893,11 @@ const BriefingService = (() => {
       lines.push(`Source : Wikipédia (${h.wikiUrl}). Pour aller plus loin sur Quelle Histoire : ${h.quelleHistoireUrl}`, '');
     }
 
+    if (data.geminiTip) {
+      const t = data.geminiTip;
+      lines.push(`=== L’ASTUCE GEMINI DU JOUR (${t.numero}/${t.total}) : ${t.titre.toUpperCase()} ===`, t.quoi, `Comment faire : ${t.comment}`, `À essayer : « ${t.exemple} »`, '');
+    }
+
     if (data.instructions && data.instructions.length > 0) {
       lines.push(`Vos consignes actives (${data.instructions.length}) : ${data.instructions.join(' ; ')}. Pour en annuler une, supprimez le mail « Consigne : … » correspondant.`, '');
     }
@@ -812,6 +925,8 @@ const BriefingService = (() => {
     buildAndSendBriefing,
     organizeEmails,
     summarizeAgenda,
+    planDayChanges,
+    renderDayChangesText,
     renderApplicationsText,
     renderMeetingPrepText
   };

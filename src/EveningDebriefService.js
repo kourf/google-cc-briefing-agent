@@ -179,6 +179,40 @@ const EveningDebriefService = (() => {
       text.push('');
     }
 
+    // 3 bis. Objectif du jour : 3 candidatures Suisse + 3 France (jours ouvrés)
+    let goal = null;
+    const isWorkDay = Number(Utilities.formatDate(now, Config.DEFAULTS.TIMEZONE, 'u')) <= Config.JOB_TARGETS.workDays;
+    if (isWorkDay) {
+      try {
+        JobApplicationsService.refresh(); // candidatures envoyées aujourd'hui depuis Gmail
+        CandidaturesSheetService.sync(); // … ajoutées au tableau
+      } catch (e) {
+        console.warn(`Débriefing : mise à jour des candidatures impossible — ${e.message}`);
+      }
+      try {
+        goal = CandidaturesSheetService.todayProgress();
+      } catch (e) {
+        console.warn(`Débriefing : objectif du jour illisible — ${e.message}`);
+      }
+    }
+    if (goal) {
+      const done = goal.missingSuisse === 0 && goal.missingFrance === 0;
+      const missing = [goal.missingSuisse > 0 ? `${goal.missingSuisse} en Suisse` : '', goal.missingFrance > 0 ? `${goal.missingFrance} en France` : ''].filter(Boolean).join(' et ');
+      const verdict = done ? 'Objectif atteint, bravo.' : `Il en manque ${missing}.`;
+      const week = `Cette semaine : ${CandidaturesSheetService.progressText(goal.week)}.`;
+      html.push(section(
+        'Objectif candidatures du jour',
+        `<div style="font-size:14px;font-weight:700;color:${done ? '#166534' : '#B45309'};">${esc(CandidaturesSheetService.progressText(goal))}</div>` +
+          `<div style="font-size:12.5px;color:#374151;margin-top:4px;">${esc(verdict)} ${esc(week)}</div>` +
+          (goal.items.length > 0 ? list(goal.items.map((it) => `${esc(it.label)} <span style="color:#6B7280;">(${it.country === 'autre' ? 'pays à préciser' : it.country === 'suisse' ? 'Suisse' : 'France'})</span>`)) : '') +
+          `<div style="font-size:12px;color:#6B7280;margin-top:4px;">Compté depuis votre tableau de suivi (lignes datées d’aujourd’hui, statut « Postulé » ou plus).</div>`,
+        done ? '#166534' : '#B45309'
+      ));
+      text.push('=== OBJECTIF CANDIDATURES DU JOUR ===', CandidaturesSheetService.progressText(goal), `${verdict} ${week}`);
+      goal.items.forEach((it) => text.push(`• ${it.label}`));
+      text.push('');
+    }
+
     // 3. Candidatures
     let applications = null;
     try {
@@ -198,10 +232,12 @@ const EveningDebriefService = (() => {
     // 4. Demain : rendez-vous et préparation
     let special = [];
     let tomorrowRoutine = 0;
+    let tomorrowChanges = [];
     try {
       const view = BriefingService.summarizeAgenda(CalendarService.getAgenda());
       special = view.tomorrowSpecial; // vrais rendez-vous de demain (journée type exclue)
       tomorrowRoutine = view.tomorrowRoutineCount;
+      tomorrowChanges = view.tomorrowChanges || [];
     } catch (e) {
       console.warn(`Débriefing : agenda illisible — ${e.message}`);
     }
@@ -223,20 +259,27 @@ const EveningDebriefService = (() => {
       'Demain',
       (events.length > 0 ? list(events) : `<div style="font-size:12.5px;color:#374151;">Pas de rendez-vous particulier${tomorrowRoutine > 0 ? ` (journée type : ${tomorrowRoutine} créneaux)` : ''}.</div>`) +
         (deadlinesTomorrow.length > 0 ? `<div style="font-size:12.5px;color:#B91C1C;margin-top:6px;"><strong>Date limite demain :</strong> ${deadlinesTomorrow.map((f) => esc(f.sender)).join(', ')}.</div>` : '') +
-        prepHtml,
+        prepHtml +
+        (tomorrowChanges.length > 0
+          ? '<div style="font-size:12.5px;color:#9A3412;margin-top:8px;"><strong>Journée de demain réorganisée</strong></div>' +
+            list(tomorrowChanges.map((c) => `<strong>${esc(c.rdv)}</strong>${c.travel ? ' (trajet compris)' : ''} remplace : ${c.skipped.map((s) => `${esc(s.title)} (${esc(s.time)})${s.moveTo ? ` &rarr; ${esc(s.moveTo)}` : ' &rarr; à reporter'}`).join(' ; ')}`)) +
+            '<div style="font-size:11px;color:#9CA3AF;">Simple proposition : votre agenda n’a pas été modifié.</div>'
+          : ''),
       '#166534'
     ));
     text.push('=== DEMAIN ===');
     special.forEach((e) => text.push(`• ${e.isAllDay ? 'Toute la journée' : e.startFormatted} — ${e.title}${e.location ? ` (${e.location})` : ''}`));
     if (special.length === 0) text.push('Pas de rendez-vous particulier.');
     if (deadlinesTomorrow.length > 0) text.push(`Date limite demain : ${deadlinesTomorrow.map((f) => f.sender).join(', ')}.`);
+    text.push(...BriefingService.renderDayChangesText(tomorrowChanges, 'Journée de demain réorganisée'));
     text.push(...BriefingService.renderMeetingPrepText(prep, 'À PRÉPARER POUR DEMAIN'));
 
     const dateTitle = Utils.formatDateFrench(now);
     const todo = organized.urgentItems.length + deadlinesTomorrow.length;
 
     // Anti-pollution : pas de mail le soir s'il n'y a rien d'utile à dire (sauf essai manuel).
-    const hasNews = todo > 0 || soon.length > 0 || moved.length > 0 || special.length > 0 ||
+    // L'objectif du jour compte comme une nouvelle les jours ouvrés (c'est le rappel demandé).
+    const hasNews = todo > 0 || soon.length > 0 || moved.length > 0 || special.length > 0 || Boolean(goal) ||
       Boolean(applications && (applications.newAnswers.length > 0 || applications.toRelance.length > 0));
     if (!hasNews && !(options && options.force)) {
       console.log(`Débriefing du soir non envoyé : rien de nouveau à signaler (${mailCount} mail(s) sans action, aucun rendez-vous demain).`);

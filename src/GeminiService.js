@@ -1113,6 +1113,121 @@ const GeminiService = (() => {
   };
 
   /**
+   * Note chaque offre d'emploi sur 10 par rapport au profil (CV) du candidat.
+   * @param {string} profile Texte du CV ou résumé du profil.
+   * @param {Array<{title: string, company: string, location: string, text: string}>} offers
+   * @returns {Array<Object>|null} Une analyse par offre (champ « index » = position dans la liste, à partir de 1).
+   */
+  const scoreJobOffers = (profile, offers) => {
+    if (!offers || offers.length === 0) return [];
+    const prompt = [
+      'Tu es un conseiller en recrutement exigeant et honnête. Compare chaque offre ci-dessous au profil du candidat.',
+      'Note chaque offre sur 10, avec une décimale (ex. 7.5) : 9 à 10 = le profil coche toutes les exigences ; 7 à 8 = très bon choix, un ou deux points à travailler ;',
+      '5 à 6 = possible mais il manque des exigences importantes ; moins de 5 = ne correspond pas.',
+      'Lis attentivement les compétences REQUISES : diplôme, années d\'expérience, langues (allemand, anglais), logiciels (SAP, Abacus, Excel), permis de travail, secteur.',
+      'Une exigence obligatoire absente du profil fait baisser fortement la note. N\'invente aucune compétence au candidat.',
+      'Si le texte de l\'offre est vide ou très court, base-toi sur l\'intitulé, baisse la confiance et écris-le dans "pieges".',
+      'Français simple, phrases courtes, aucun emoji.',
+      'CHAMPS pour chaque offre :',
+      '- "index" : numéro de l\'offre dans la liste.',
+      '- "note" : nombre de 0 à 10, une décimale.',
+      '- "contrat" : type de contrat et taux (ex. "CDI 100%"), vide si inconnu.',
+      '- "competencesRequises" : 3 à 6 exigences principales de l\'offre, mots courts.',
+      '- "atouts" : 1 à 3 points du profil qui collent à l\'offre.',
+      '- "manques" : 0 à 3 exigences que le profil ne montre pas.',
+      '- "pieges" : 0 à 2 points de vigilance (langue exigée, déplacement, intérim déguisé, offre floue…).',
+      '- "verdict" : 1 phrase qui résume s\'il faut postuler et pourquoi.',
+      '',
+      `PROFIL DU CANDIDAT :\n${profile}`,
+      '',
+      'OFFRES :',
+      ...offers.map((o, i) => `--- Offre ${i + 1} ---\nIntitulé : ${o.title}\nEntreprise : ${o.company || 'inconnue'}\nLieu : ${o.location || 'inconnu'}\nTexte de l'offre : ${o.text || '(non disponible)'}`)
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'note des offres',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              index: { type: 'INTEGER' },
+              note: { type: 'NUMBER' },
+              contrat: { type: 'STRING' },
+              competencesRequises: { type: 'ARRAY', items: { type: 'STRING' } },
+              atouts: { type: 'ARRAY', items: { type: 'STRING' } },
+              manques: { type: 'ARRAY', items: { type: 'STRING' } },
+              pieges: { type: 'ARRAY', items: { type: 'STRING' } },
+              verdict: { type: 'STRING' }
+            },
+            required: ['index', 'note', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict'],
+            propertyOrdering: ['index', 'note', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict']
+          }
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((a) => a && Number(a.index) >= 1 && Number(a.index) <= offers.length)
+      .map((a) => ({
+        index: Number(a.index),
+        note: Math.max(0, Math.min(10, Math.round((Number(a.note) || 0) * 10) / 10)),
+        contrat: Utils.sanitizeText(a.contrat || ''),
+        competencesRequises: cleanList(a.competencesRequises, 6),
+        atouts: cleanList(a.atouts, 3),
+        manques: cleanList(a.manques, 3),
+        pieges: cleanList(a.pieges, 2),
+        verdict: Utils.sanitizeText(a.verdict || '')
+      }));
+  };
+
+  /**
+   * Lettre de motivation pour une offre validée (« Go »). N'invente rien hors du profil.
+   * @param {string} profile
+   * @param {{title: string, company: string, location: string, text: string, atouts: string, signature: string}} offer
+   * @returns {{objet: string, lettre: string}|null}
+   */
+  const writeCoverLetter = (profile, offer) => {
+    const prompt = [
+      `Rédige une lettre de motivation en français pour le poste « ${offer.title} » chez ${offer.company || 'cette entreprise'}${offer.location ? ` (${offer.location})` : ''}.`,
+      'Règles :',
+      '- 200 à 280 mots, vouvoiement, ton professionnel et chaleureux, phrases courtes, aucun emoji.',
+      '- Commence par « Madame, Monsieur, ». Termine par une formule de politesse puis la signature donnée.',
+      '- Structure : 1) pourquoi cette entreprise et ce poste ; 2) deux preuves concrètes tirées du profil, liées aux exigences de l\'offre ; 3) disponibilité pour un entretien.',
+      '- Utilise UNIQUEMENT les expériences, diplômes, outils et chiffres présents dans le profil. N\'invente rien. Ne parle pas des points faibles.',
+      '- Pas de crochets ni de champs à compléter, sauf si une information indispensable manque.',
+      '- "objet" : objet du mail de candidature, court (ex. « Candidature — Comptable (H/F) »).',
+      '',
+      `PROFIL DU CANDIDAT :\n${profile}`,
+      '',
+      `POINTS FORTS À METTRE EN AVANT : ${offer.atouts || 'à déduire du profil'}`,
+      `TEXTE DE L'OFFRE : ${offer.text || '(non disponible, base-toi sur l\'intitulé)'}`,
+      `SIGNATURE : ${offer.signature}`
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'lettre de motivation',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: { objet: { type: 'STRING' }, lettre: { type: 'STRING' } },
+          required: ['objet', 'lettre'],
+          propertyOrdering: ['objet', 'lettre']
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!parsed || !parsed.lettre) return null;
+    return { objet: Utils.sanitizeText(parsed.objet || `Candidature — ${offer.title}`), lettre: layoutLetter(sanitizeMultiline(parsed.lettre)) };
+  };
+
+  /**
    * Teste la connexion au modèle principal (utilisé par diagnostiquerBriefing).
    * @returns {{ok: boolean, model: string, detail: string}}
    */
@@ -1136,6 +1251,8 @@ const GeminiService = (() => {
     analyzeUrgentFiles,
     summarizeVideo,
     writeHistoryCard,
+    scoreJobOffers,
+    writeCoverLetter,
     pingPrimaryModel
   };
 })();
