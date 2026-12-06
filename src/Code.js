@@ -198,6 +198,12 @@ function proposerNomsDrive() {
   DriveRefonteService.plan();
 }
 
+/** Lit les fichiers de formation de Drive et propose une matière pour chacun (rien n'est modifié). */
+function analyserFormationDrive() {
+  DriveRefonteService.analyseFormation();
+  DriveRefonteService.plan();
+}
+
 /** Rangement réel de Drive, après accord de l'utilisateur. Journal d'annulation dans 99 ARCHIVES. Ne supprime rien. */
 function appliquerRefonteDrive() {
   DriveRefonteService.apply();
