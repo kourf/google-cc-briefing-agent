@@ -13,7 +13,7 @@
  *
  * Adresse sur la candidature (propriétés du script, jamais dans le code) : une candidature en Suisse exige une
  * adresse suisse. Près de Genève : ADRESSE_GENEVE ; ailleurs en Suisse : ADRESSE_LAUSANNE ; en France : ADRESSE_FRANCE.
- * En-tête de la lettre : CANDIDATE_NAME, CANDIDATE_PHONE, CANDIDATE_EMAIL.
+ * En-tête de la lettre : CANDIDATE_NAME, CANDIDATE_PHONE (CANDIDATE_PHONE_FR pour la France), CANDIDATE_EMAIL.
  */
 
 /* global Config, Utils, GeminiService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
@@ -178,7 +178,7 @@ const OfferMatchService = (() => {
     const get = (k) => String(props().getProperty(k) || '').trim();
     const text = plain(city);
     const french = hasWord(text, Config.JOB_TARGETS.frenchCities.filter((c) => c !== 'Bonne')) || /(^|[^a-z])france([^a-z]|$)/.test(text);
-    if (french) return { label: 'Annemasse (France)', value: get('ADRESSE_FRANCE') };
+    if (french) return { label: 'Annemasse (France)', value: get('ADRESSE_FRANCE'), france: true };
     if (hasWord(text, Config.JOB_TARGETS.genevaArea)) {
       if (get('ADRESSE_GENEVE')) return { label: 'Genève', value: get('ADRESSE_GENEVE') };
       return { label: 'Lausanne (adresse de Genève pas encore enregistrée)', value: get('ADRESSE_LAUSANNE') };
@@ -189,7 +189,9 @@ const OfferMatchService = (() => {
   /** En-tête de la lettre : nom, adresse choisie, téléphone, e-mail (lignes vides ignorées). */
   const letterHeader = (address) => {
     const get = (k) => String(props().getProperty(k) || '').trim();
-    return [get('CANDIDATE_NAME'), address.value, get('CANDIDATE_PHONE'), get('CANDIDATE_EMAIL')].filter(Boolean).join('\n');
+    // Offre en France : numéro français (CANDIDATE_PHONE_FR) s'il est enregistré.
+    const phone = (address.france && get('CANDIDATE_PHONE_FR')) || get('CANDIDATE_PHONE');
+    return [get('CANDIDATE_NAME'), address.value, phone, get('CANDIDATE_EMAIL')].filter(Boolean).join('\n');
   };
   const today = () => Utilities.formatDate(new Date(), tz(), 'dd/MM');
 

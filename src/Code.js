@@ -177,6 +177,11 @@ function appliquerRefonteTasks() {
   TasksRefonteService.plan(false);
 }
 
+/** Semaine type actuelle de l'agenda principal (7 prochains jours). Lecture seule. */
+function voirSemaineAgenda() {
+  AgendaRefonteService.showWeek();
+}
+
 /** Retouches de l'agenda — mode essai : montre le plan sans rien modifier. */
 function essaiRefonteAgenda() {
   AgendaRefonteService.apply(true);

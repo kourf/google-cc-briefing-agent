@@ -70,5 +70,21 @@ const AgendaRefonteService = (() => {
     console.log(`=== ${dryRun ? 'Fin du plan' : `Terminé : ${Object.keys(renamed).length} série(s) renommée(s), ${changed} série(s) avec une pause. Rien n’a été supprimé.`} ===`);
   };
 
-  return { apply };
+  /** Affiche les 7 prochains jours de l'agenda principal, heure par heure. Lecture seule. */
+  const showWeek = () => {
+    const tz = Config.DEFAULTS.TIMEZONE;
+    const cal = CalendarApp.getDefaultCalendar();
+    const from = new Date(); from.setDate(from.getDate() + 1); from.setHours(0, 0, 0, 0);
+    const to = new Date(from.getTime() + 7 * 86400000);
+    let day = '';
+    cal.getEvents(from, to).forEach((e) => {
+      const d = Utilities.formatDate(e.getStartTime(), tz, 'EEEE dd/MM');
+      if (d !== day) { day = d; console.log(`--- ${d} ---`); }
+      const time = e.isAllDayEvent() ? 'journée' : `${Utilities.formatDate(e.getStartTime(), tz, 'HH:mm')}-${Utilities.formatDate(e.getEndTime(), tz, 'HH:mm')}`;
+      const desc = String(e.getDescription() || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      console.log(`${time} | ${e.getTitle()}${e.isRecurringEvent() ? '' : ' (ponctuel)'}${desc ? ` | ${desc}` : ''}`);
+    });
+  };
+
+  return { apply, showWeek };
 })();
