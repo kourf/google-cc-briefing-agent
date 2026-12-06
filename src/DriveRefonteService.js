@@ -36,6 +36,8 @@ const DriveRefonteService = (() => {
     F_CULTURE: '03 FORMATION/CULTURE GENERALE',
     F_ANGLAIS: '03 FORMATION/ANGLAIS',
     F_METHODES: '03 FORMATION/METHODES D\'APPRENTISSAGE',
+    F_CREATION: '03 FORMATION/CREATION D\'ENTREPRISE',
+    F_ISLAM: '03 FORMATION/ISLAM',
     PROJETS: '04 PROJETS',
     BOUCHERIE: '04 PROJETS/BOUCHERIE',
     PERSO: '05 PERSO & FAMILLE',
@@ -62,7 +64,7 @@ const DriveRefonteService = (() => {
     { re: /photo|nyc/i, to: F.MEDIAS },
     { re: /audit - dilan/i, to: F.F_AUDIT },
     { re: /kpmg/i, to: F.EMPLOI },
-    { re: /excel/i, to: F.F_DATA },
+    { re: /^excel$/i, to: F.PERSO, rename: 'TABLEAUX DE GESTION' }, // tableaux perso et famille, pas des cours
     { re: /fortuneo/i, to: F.BANQUE },
     { re: /urs?saf/i, to: F.URSSAF },
     { re: /ticket de caisse/i, to: F.ADMIN }
@@ -99,10 +101,19 @@ const DriveRefonteService = (() => {
     { re: /perte de poids|futur achat|chicha|snap|islam|judo|programme|pragramme|prigramme|\bkrf\b/i, to: F.PERSO }
   ];
 
+  /** Choix explicites de l'utilisateur (06/12/2026) : priorité sur tout le reste. */
+  const NAME_OVERRIDES = [
+    { re: /^formation theorique/i, to: F.IA },
+    { re: /conseil en finance/i, to: F.F_CREATION },
+    { re: /^islam\s*$/i, to: F.F_ISLAM }
+  ];
+
   const isMedia = (mime) => /^(image|video)\//.test(mime) || mime === 'application/vnd.google-apps.vid';
   const getProposals = () => JSON.parse(PropertiesService.getScriptProperties().getProperty(PROPOSALS_KEY) || '{}');
 
   const targetForFile = (file, proposals) => {
+    const override = NAME_OVERRIDES.find((o) => o.re.test(file.getName().trim()));
+    if (override) return override.to;
     const p = proposals && proposals[file.getId()];
     if (p && ALL_FOLDERS.includes(p.dossier)) return p.dossier;
     const name = file.getName();
@@ -129,7 +140,7 @@ const DriveRefonteService = (() => {
       const name = folder.getName().trim();
       if (/^\d\d [A-Z]/.test(name)) continue; // déjà un dossier de la nouvelle structure
       const rule = FOLDER_RULES.find((r) => r.re.test(name));
-      moves.push({ kind: 'dossier', item: folder, name, to: rule ? rule.to : F.TRIER, newName: name.toUpperCase() });
+      moves.push({ kind: 'dossier', item: folder, name, to: rule ? rule.to : F.TRIER, newName: rule && rule.rename ? rule.rename : name.toUpperCase() });
     }
     const files = root.getFiles();
     while (files.hasNext()) {
