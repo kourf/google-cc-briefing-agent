@@ -152,6 +152,14 @@ function listerNewsletters() {
 }
 
 /**
+ * État des lieux avant la refonte (lecture seule) : Google Tasks, Google Agenda et Google Drive.
+ * Ne crée, ne déplace, ne renomme et ne supprime rien.
+ */
+function diagnostiquerRefonte() {
+  RefonteDiagnosticService.run();
+}
+
+/**
  * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
  * préparer pour demain. Peut aussi être lancé à la main pour un essai.
  */

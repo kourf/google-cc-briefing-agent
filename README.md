@@ -84,6 +84,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `preparerOffresEtLettres` | Lance tout de suite la note sur 10 des offres en attente et la préparation des lettres pour les lignes « Go » (sinon : automatique toutes les 2 heures). N’envoie rien. |
 | `activerPhase2` | À lancer une fois : donne les autorisations de la phase 2 (Google Tasks, écriture dans l’agenda, rangement de Gmail, Google Drive) et affiche ce qui est actif. Ne modifie rien. |
 | `listerNewsletters` | Inventaire des newsletters des 60 derniers jours (expéditeur, nombre de mails, non lus, type de désabonnement). Lecture seule : ne se désabonne de rien et ne supprime rien. |
+| `diagnostiquerRefonte` | État des lieux avant la refonte : listes et tâches Google Tasks, agendas et 4 semaines d’événements, dossiers et fichiers Google Drive. Lecture seule. |
 | `installerNouveautes` | Facultatif : installe tout de suite les deux tâches ci-dessus (sinon installées seules sous 2 heures). |
 | `diagnostiquerBriefing` | Teste Gemini, Gmail, l'agenda, la météo, HugoDécrypte et les déclencheurs, envoie un rapport par e-mail puis le briefing. |
 
