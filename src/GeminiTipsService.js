@@ -14,7 +14,7 @@ const GeminiTipsService = (() => {
   const TIPS = Object.freeze([
     {
       titre: 'Un rappel sans vous envoyer de mail',
-      quoi: 'Gemini peut créer un rappel dans Google Tasks. Votre téléphone sonne à l’heure dite, et le briefing du matin le voit.',
+      quoi: 'Gemini peut créer un rappel dans Google Tasks. Il arrive dans « Mes tâches » (votre boîte d’arrivée). Chaque matin à 6h, l’agent le range dans la bonne liste (EMPLOI, ADMINISTRATIF, FORMATION, COURSES…). Votre téléphone sonne à l’heure dite.',
       comment: 'Ouvrez l’application Gemini, appuyez sur le micro (ou écrivez), puis dites votre rappel avec un jour et une heure.',
       exemple: 'Rappelle-moi demain à 9h de relancer la fiduciaire de Nyon.'
     },
