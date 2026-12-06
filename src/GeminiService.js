@@ -1235,6 +1235,50 @@ const GeminiService = (() => {
    * Teste la connexion au modèle principal (utilisé par diagnostiquerBriefing).
    * @returns {{ok: boolean, model: string, detail: string}}
    */
+  /**
+   * Résume en une ligne l'offre de chaque mail promotionnel (« Les offres de tes enseignes »).
+   * @param {Array<{enseigne: string, subject: string, text: string}>} items
+   * @returns {Array<{index: number, enseigne: string, offre: string, dateFin: string}>|null}
+   */
+  const summarizePromos = (items) => {
+    if (!items || items.length === 0) return [];
+    const prompt = [
+      'Tu aides une personne à suivre les promotions des enseignes qu\'elle aime.',
+      'Pour chaque mail ci-dessous, donne en français :',
+      '- "index" : le numéro du mail ;',
+      '- "enseigne" : le nom court de la marque (ex. « B&M », « Bershka ») ;',
+      '- "offre" : l\'offre concrète en une phrase courte, avec les chiffres exacts (ex. « -50 % sur la dernière démarque », « 50 € de réduction sur Finary Plus »). S\'il n\'y a pas d\'offre chiffrée, résume le sujet du mail en une phrase ;',
+      '- "dateFin" : la date ou l\'heure de fin de l\'offre si elle est écrite (ex. « ce soir », « jusqu\'au 08/12 »), sinon une chaîne vide.',
+      'N\'invente jamais un chiffre ni une date absents du mail. Pourcentages en chiffres avec % (ex. 30%). Aucun emoji.',
+      '',
+      ...items.map((it, i) => `--- Mail ${i + 1} ---\nExpéditeur : ${it.enseigne}\nObjet : ${it.subject}\nTexte : ${it.text}`)
+    ].join('\n');
+    return parseJson(generate({
+      purpose: 'offres des enseignes',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              index: { type: 'INTEGER' },
+              enseigne: { type: 'STRING' },
+              offre: { type: 'STRING' },
+              dateFin: { type: 'STRING' }
+            },
+            required: ['index', 'enseigne', 'offre', 'dateFin'],
+            propertyOrdering: ['index', 'enseigne', 'offre', 'dateFin']
+          }
+        }
+      },
+      maxModels: 3,
+      minRemainingMs: 45000
+    }));
+  };
+
   const pingPrimaryModel = () => {
     const model = cleanModelName(Config.getGeminiModel());
     if (!Config.hasGeminiApiKey()) {
@@ -1257,6 +1301,7 @@ const GeminiService = (() => {
     writeHistoryCard,
     scoreJobOffers,
     writeCoverLetter,
+    summarizePromos,
     pingPrimaryModel
   };
 })();

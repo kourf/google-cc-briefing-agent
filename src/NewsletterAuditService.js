@@ -105,5 +105,37 @@ const NewsletterAuditService = (() => {
     return result;
   };
 
-  return { scan, logReport, parseFrom, unsubscribeKind };
+  /**
+   * Se désabonne d'un expéditeur choisi par l'utilisateur, avec le désabonnement « en 1 clic »
+   * prévu par la norme (RFC 8058) : une simple requête envoyée à l'adresse fournie par l'expéditeur.
+   * N'envoie jamais de mail et ne supprime rien. Le lien n'est jamais écrit en entier dans le journal.
+   * @param {string} senderEmail
+   * @returns {{ok: boolean, detail: string}}
+   */
+  const unsubscribe = (senderEmail) => {
+    const threads = GmailApp.search(`from:${senderEmail}`, 0, 5);
+    for (const thread of threads) {
+      const messages = thread.getMessages();
+      const message = messages[messages.length - 1];
+      const header = String(message.getHeader('List-Unsubscribe') || '');
+      const post = String(message.getHeader('List-Unsubscribe-Post') || '');
+      const https = (header.match(/<(https:[^>]+)>/i) || [])[1];
+      if (https && /One-Click/i.test(post)) {
+        const response = UrlFetchApp.fetch(https, {
+          method: 'post',
+          contentType: 'application/x-www-form-urlencoded',
+          payload: 'List-Unsubscribe=One-Click',
+          muteHttpExceptions: true,
+          followRedirects: true
+        });
+        const code = response.getResponseCode();
+        const host = https.replace(/^https:\/\/([^/]+).*$/i, '$1');
+        return { ok: code >= 200 && code < 400, detail: `demande envoyée à ${host} (réponse ${code})` };
+      }
+      if (header) return { ok: false, detail: 'pas de désabonnement en 1 clic : utiliser le bouton « Se désabonner » de Gmail' };
+    }
+    return { ok: false, detail: 'aucun mail récent de cet expéditeur avec un lien de désabonnement' };
+  };
+
+  return { scan, logReport, parseFrom, unsubscribeKind, unsubscribe };
 })();

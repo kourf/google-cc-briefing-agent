@@ -159,6 +159,39 @@ function diagnostiquerRefonte() {
   RefonteDiagnosticService.run();
 }
 
+/** Se désabonne des newsletters choisies par l'utilisateur (06/12/2026 : SOS Accessoire seulement). */
+function desabonnerNewslettersChoisies() {
+  ['newsletter@sos-accessoire.com'].forEach((sender) => {
+    const result = NewsletterAuditService.unsubscribe(sender);
+    console.log(`${result.ok ? 'OK ' : 'NON'} ${sender} : ${result.detail}`);
+  });
+}
+
+/** Refonte de Google Tasks — mode essai : montre le plan sans rien modifier. */
+function essaiRefonteTasks() {
+  TasksRefonteService.plan(true);
+}
+
+/** Refonte de Google Tasks validée le 06/12/2026 : renomme, crée, déplace. Ne supprime rien. */
+function appliquerRefonteTasks() {
+  TasksRefonteService.plan(false);
+}
+
+/** Retouches de l'agenda — mode essai : montre le plan sans rien modifier. */
+function essaiRefonteAgenda() {
+  AgendaRefonteService.apply(true);
+}
+
+/** Retouches de l'agenda validées le 06/12/2026 : bloc Emploi renommé, pauses de 5 min. Ne supprime rien. */
+function appliquerRefonteAgenda() {
+  AgendaRefonteService.apply(false);
+}
+
+/** Plan de rangement de Google Drive (proposition seulement, rien n'est déplacé). */
+function planRefonteDrive() {
+  DriveRefonteService.plan();
+}
+
 /**
  * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
  * préparer pour demain. Peut aussi être lancé à la main pour un essai.

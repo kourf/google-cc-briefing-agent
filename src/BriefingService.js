@@ -502,6 +502,8 @@ const BriefingService = (() => {
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
     const geminiTips = safely('Astuces Gemini', () => GeminiTipsService.listForDay(), []);
+    const promoOffers = safely('Offres des enseignes', () => PromoDigestService.forBriefing(), []);
+    safely('Tri de la boîte d’arrivée des tâches', () => TasksRefonteService.sortInbox(), null);
 
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();
@@ -548,7 +550,8 @@ const BriefingService = (() => {
       videos,
       instructions,
       history,
-      geminiTips
+      geminiTips,
+      promoOffers
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -915,6 +918,12 @@ const BriefingService = (() => {
       data.geminiTips.forEach((t, i) => {
         lines.push(`${i + 1}. ${t.titre} (astuce ${t.numero}/${t.total})`, t.quoi, `Comment faire : ${t.comment}`, `À essayer : « ${t.exemple} »`, '');
       });
+    }
+
+    if (data.promoOffers && data.promoOffers.length > 0) {
+      lines.push(`=== LES OFFRES DE TES ENSEIGNES (${data.promoOffers.length}) ===`);
+      data.promoOffers.forEach((o) => lines.push(`- ${o.enseigne} : ${o.offre}${o.dateFin ? ` (fin : ${o.dateFin})` : ''}`));
+      lines.push('');
     }
 
     if (data.instructions && data.instructions.length > 0) {

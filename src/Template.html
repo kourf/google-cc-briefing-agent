@@ -656,6 +656,19 @@
     </div>
     <? } ?>
 
+    <!-- 5 sexies. LES OFFRES DE TES ENSEIGNES (PROMOTIONS DES 24 DERNIÈRES HEURES) -->
+    <? if (data.promoOffers && data.promoOffers.length > 0) { ?>
+    <div style="margin-bottom: 20px; padding: 12px 14px; background-color: #FFF7ED; border: 1px solid #FED7AA; border-radius: 10px;">
+      <div style="font-size: 12px; font-weight: 700; color: #9A3412; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Les offres de tes enseignes (<?= data.promoOffers.length ?>)</div>
+      <? data.promoOffers.forEach(function (po) { ?>
+      <div style="font-size: 12.5px; line-height: 1.55; color: #374151; margin-bottom: 4px;">
+        <strong style="color: #111827;"><?= po.enseigne ?></strong> : <?= po.offre ?><? if (po.dateFin) { ?> <span style="color: #B45309;">(fin : <?= po.dateFin ?>)</span><? } ?>
+        <a href="<?= po.url ?>" target="_blank" rel="noopener noreferrer" style="font-size: 11.5px; color: #1D4ED8; text-decoration: none;">Voir le mail</a>
+      </div>
+      <? }); ?>
+    </div>
+    <? } ?>
+
     <!-- 5 ter. VOS CONSIGNES ACTIVES (E-MAILS « CONSIGNE : … ») -->
     <? if (data.instructions && data.instructions.length > 0) { ?>
     <div style="margin: 0 0 20px 0; padding: 8px 12px; background-color: #F9FAFB; border: 1px dashed #D1D5DB; border-radius: 6px; font-size: 12px; color: #4B5563;">
