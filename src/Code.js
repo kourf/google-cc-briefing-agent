@@ -192,6 +192,17 @@ function planRefonteDrive() {
   DriveRefonteService.plan();
 }
 
+/** Lit les scans et documents « sans titre » de Drive et propose un nom pour chacun (rien n'est modifié). */
+function proposerNomsDrive() {
+  DriveRefonteService.proposeNames();
+  DriveRefonteService.plan();
+}
+
+/** Rangement réel de Drive, après accord de l'utilisateur. Journal d'annulation dans 99 ARCHIVES. Ne supprime rien. */
+function appliquerRefonteDrive() {
+  DriveRefonteService.apply();
+}
+
 /**
  * Débriefing du soir (chaque jour vers 21h) : ce qui a bougé dans la journée et ce qu'il faut
  * préparer pour demain. Peut aussi être lancé à la main pour un essai.

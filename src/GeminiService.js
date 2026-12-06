@@ -1279,6 +1279,43 @@ const GeminiService = (() => {
     }));
   };
 
+  /**
+   * Lit un document (texte ou PDF scanné) et propose un nom clair et un dossier (rangement Drive).
+   * @param {{currentName: string, text?: string, pdfBase64?: string, folders: string[]}} file
+   * @returns {{nom: string, dossier: string, resume: string}|null}
+   */
+  const proposeFileName = (file) => {
+    const instructions = [
+      'Tu ranges le Google Drive d\'une personne. Voici un document mal nommé.',
+      `Nom actuel : « ${file.currentName} ».`,
+      'Réponds en JSON :',
+      '- "nom" : un nom de fichier court, en minuscules, en français, sous la forme « type - sujet - date » quand la date est connue (ex. « avis d\'impôt - revenus 2024 - 2025 », « facture - plombier - 11-2026 »). Sans extension.',
+      `- "dossier" : choisis exactement un dossier dans cette liste : ${file.folders.join(' | ')}.`,
+      '- "resume" : une phrase très courte qui dit ce que contient le document.',
+      'N\'écris jamais de numéro sensible (numéro fiscal, IBAN, numéro de sécurité sociale, mot de passe) dans le nom ni dans le résumé.',
+      'Si le document est vide ou illisible, garde le nom actuel en minuscules et choisis « 98 A TRIER ».'
+    ].join('\n');
+    const parts = [{ text: instructions }];
+    if (file.pdfBase64) parts.push({ inlineData: { mimeType: 'application/pdf', data: file.pdfBase64 } });
+    else parts.push({ text: `CONTENU DU DOCUMENT :\n${file.text || '(vide)'}` });
+    return parseJson(generate({
+      purpose: 'nom de fichier Drive',
+      prompt: parts,
+      generationConfig: {
+        maxOutputTokens: 512,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: { nom: { type: 'STRING' }, dossier: { type: 'STRING' }, resume: { type: 'STRING' } },
+          required: ['nom', 'dossier', 'resume'],
+          propertyOrdering: ['nom', 'dossier', 'resume']
+        }
+      },
+      maxModels: 3,
+      minRemainingMs: 30000
+    }));
+  };
+
   const pingPrimaryModel = () => {
     const model = cleanModelName(Config.getGeminiModel());
     if (!Config.hasGeminiApiKey()) {
@@ -1302,6 +1339,7 @@ const GeminiService = (() => {
     scoreJobOffers,
     writeCoverLetter,
     summarizePromos,
+    proposeFileName,
     pingPrimaryModel
   };
 })();
