@@ -504,6 +504,7 @@ const BriefingService = (() => {
     const geminiTips = safely('Astuces Gemini', () => GeminiTipsService.listForDay(), []);
     const promoOffers = safely('Offres des enseignes', () => PromoDigestService.forBriefing(), []);
     safely('Tri de la boîte d’arrivée des tâches', () => TasksRefonteService.sortInbox(), null);
+    safely('Liens du programme dans l’agenda', () => AgendaLinksService.sync(false), 0);
 
     const weather = buildWeather(todayEvents);
     const newsDigest = buildNews();

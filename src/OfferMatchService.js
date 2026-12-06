@@ -177,7 +177,12 @@ const OfferMatchService = (() => {
   const addressFor = (city) => {
     const get = (k) => String(props().getProperty(k) || '').trim();
     const text = plain(city);
-    const french = hasWord(text, Config.JOB_TARGETS.frenchCities.filter((c) => c !== 'Bonne')) || /(^|[^a-z])france([^a-z]|$)/.test(text);
+    // Règle de l'utilisateur : offre en France = adresse française et numéro français uniquement ;
+    // offre en Suisse = l'adresse suisse la plus proche (Genève ou Lausanne).
+    const swiss = hasWord(text, Config.JOB_TARGETS.swissWords) || hasWord(text, Config.JOB_TARGETS.genevaArea);
+    const french = hasWord(text, Config.JOB_TARGETS.frenchCities.filter((c) => c !== 'Bonne'))
+      || hasWord(text, Config.JOB_TARGETS.frenchWords)
+      || (!swiss && /(^|\D)(0[1-9]|[1-8]\d|9[0-5])\d{3}(\D|$)/.test(text)); // code postal français à 5 chiffres
     if (french) return { label: 'Annemasse (France)', value: get('ADRESSE_FRANCE'), france: true };
     if (hasWord(text, Config.JOB_TARGETS.genevaArea)) {
       if (get('ADRESSE_GENEVE')) return { label: 'Genève', value: get('ADRESSE_GENEVE') };

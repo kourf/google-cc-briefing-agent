@@ -177,6 +177,19 @@ function appliquerRefonteTasks() {
   TasksRefonteService.plan(false);
 }
 
+/** Liens du Doc programme dans les blocs de l'agenda — mode essai : montre ce qui changerait. */
+function essaiLiensAgenda() {
+  AgendaLinksService.sync(true);
+}
+
+/**
+ * Recopie tout de suite les liens du Doc programme dans les blocs de l'agenda.
+ * (Se fait aussi tout seul chaque matin avec le briefing.) Ne supprime aucun événement.
+ */
+function mettreAJourLiensAgenda() {
+  AgendaLinksService.sync(false);
+}
+
 /** Semaine type actuelle de l'agenda principal (7 prochains jours). Lecture seule. */
 function voirSemaineAgenda() {
   AgendaRefonteService.showWeek();

@@ -233,7 +233,11 @@ const Config = (() => {
       'zürich', 'bâle', 'basel', 'lucerne', 'lugano', 'carouge', 'meyrin', 'plan-les-ouates', 'romandie', 'gland',
       'vernier', 'lancy', 'onex', 'thônex', 'chêne-bourg'
     ]),
-    frenchWords: Object.freeze(['france', 'haute-savoie', 'auvergne-rhône-alpes', 'annecy', 'thonon', 'évian', 'cluses'])
+    frenchWords: Object.freeze([
+      'france', 'haute-savoie', 'auvergne-rhône-alpes', 'annecy', 'thonon', 'évian', 'cluses', 'paris', 'lyon',
+      'marseille', 'toulouse', 'bordeaux', 'lille', 'nantes', 'strasbourg', 'grenoble', 'chambéry', 'rouen', 'évreux',
+      'montpellier', 'rennes', 'dijon', 'besançon', 'mulhouse', 'la défense', 'nanterre', 'saint-étienne'
+    ])
   });
 
 
