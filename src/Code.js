@@ -72,7 +72,8 @@ function preparerDossiersUrgents() {
 
 /**
  * Suivis automatiques (toutes les 2 heures, hors briefing) : résumé des nouvelles vidéos des chaînes
- * suivies, mise à jour des candidatures (brouillons de relance), rappel la veille d'une échéance.
+ * suivies, mise à jour des candidatures (brouillons de relance), rappel la veille d'une échéance,
+ * archivage des promotions de plus de 7 jours (jamais supprimées).
  * Chaque partie est indépendante : si l'une échoue, les autres tournent quand même.
  */
 function preparerSuivisAutomatiques() {
@@ -90,6 +91,7 @@ function preparerSuivisAutomatiques() {
   step('Offres proposées et lettres', () => OfferMatchService.run());
   step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
+  step('Anciennes promotions (archivage)', () => PromoDigestService.archiveOld());
   console.log('=== Suivis automatiques terminés ===');
 }
 

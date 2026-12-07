@@ -55,7 +55,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. Partie « Ta journée » : tâches cochées aujourd’hui et invitation à répondre en une ligne pour le suivi. |
 | `SuiviService.js` | Carnet de suivi quotidien : chaque matin, la journée d’hier est notée dans le tableau « Suivi quotidien — mon secrétaire » (propriété `SUIVI_SHEET_ID`, créé tout seul dans « 05 PERSO & FAMILLE ») : candidatures Suisse/France, tâches cochées, et ce que l’utilisateur dit avoir fait (tâche « Fait … » créée à la main ou via Gemini, ou réponse au débriefing du soir). La colonne « Note perso » n’est jamais écrasée. Total de la semaine dans le bilan du vendredi. |
 | `TasksRefonteService.js` | Réorganisation de Google Tasks, tri quotidien de « Mes tâches », tâches du jour et en retard pour le briefing (d’après leur date d’échéance). |
-| `PromoDigestService.js` | « Les offres de tes enseignes » (promotions des 24 dernières heures) et archivage des promotions de plus de 7 jours (jamais supprimées, les mails étoilés ne sont pas touchés). |
+| `PromoDigestService.js` | « Les offres de tes enseignes » (promotions des 24 dernières heures) et archivage des promotions de plus de 7 jours, toutes les 2 heures hors briefing (jamais supprimées, les mails étoilés ne sont pas touchés). |
 | `AgendaLinksService.js` | Liens du Doc « programme » recopiés chaque matin dans les blocs de la semaine type. |
 | `Template.html` | E-mail HTML responsive. |
 
@@ -80,7 +80,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `runBriefingNow` | Envoi immédiat sur les dernières 24 h, sans toucher au checkpoint de production. |
 | `watchdogSafetyCheck` | Filet de sécurité quotidien vers 06h30 : rattrape un briefing manqué et vérifie le déclencheur du lendemain. |
 | `reparerEtActiverBriefing` | Réparation en un clic : recalibre le checkpoint, réinstalle les déclencheurs (06:00 et 06:30) et envoie un briefing de confirmation. |
-| `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos. |
+| `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos, archivage des promotions de plus de 7 jours. |
 | `envoyerDebriefingDuSoir` | Chaque soir vers 21h : débriefing de la journée, envoyé seulement s’il y a du neuf (action, échéance, rendez-vous demain, réponse à une candidature). |
 | `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |
 | `mettreAuPropreSuiviCandidatures` | À lancer une fois : crée l’onglet propre « Candidatures » dans le tableau de suivi, puis le complète depuis Gmail. |

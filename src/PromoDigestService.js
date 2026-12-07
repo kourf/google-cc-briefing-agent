@@ -5,7 +5,7 @@
  * Les alertes emploi, les réseaux sociaux et les mails de sécurité ne sont pas concernés :
  * ils ont déjà leur place ailleurs dans le briefing. Le résumé ne marque rien comme lu.
  *
- * archiveOld() (accord de l'utilisateur du 07/12/2026) : les promotions de plus de 7 jours encore dans
+ * archiveOld() (accord de l'utilisateur du 07/12/2026, toutes les 2 heures hors briefing) : les promotions de plus de 7 jours encore dans
  * la boîte de réception sont ARCHIVÉES (rangées dans « Tous les messages »), jamais supprimées.
  * Les mails suivis d'une étoile ne sont pas touchés.
  */
@@ -66,8 +66,28 @@ const PromoDigestService = (() => {
 
   /** Âge minimal (jours) d'une promotion avant d'être archivée. */
   const ARCHIVE_AFTER_DAYS = 7;
-  /** Nombre maximal de conversations archivées par matin (le reste suivra les jours suivants). */
-  const ARCHIVE_MAX = 300;
+  /** Nombre maximal de conversations archivées par passage (toutes les 2 heures, hors briefing). */
+  const ARCHIVE_MAX = 200;
+  const ARCHIVE_LOG_KEY = 'PROMO_ARCHIVE_LOG';
+
+  /** Garde la trace des archivages des dernières 48 h (pour la phrase « Boîte allégée » du briefing). */
+  const logArchive = (count) => {
+    const props = PropertiesService.getScriptProperties();
+    const now = Date.now();
+    let log = [];
+    try { log = JSON.parse(props.getProperty(ARCHIVE_LOG_KEY) || '[]'); } catch { log = []; }
+    log = log.filter((e) => now - e[0] < 48 * 3600000);
+    if (count > 0) log.push([now, count]);
+    props.setProperty(ARCHIVE_LOG_KEY, JSON.stringify(log));
+  };
+
+  /** Promotions archivées pendant les dernières 24 h. */
+  const archivedLast24h = () => {
+    let log = [];
+    try { log = JSON.parse(PropertiesService.getScriptProperties().getProperty(ARCHIVE_LOG_KEY) || '[]'); } catch { log = []; }
+    const now = Date.now();
+    return log.filter((e) => now - e[0] < 24 * 3600000).reduce((n, e) => n + e[1], 0);
+  };
 
   /**
    * Archive les promotions de plus de 7 jours (jamais supprimées, toujours retrouvables par la recherche).
@@ -77,8 +97,9 @@ const PromoDigestService = (() => {
     const threads = GmailApp.search(`category:promotions in:inbox older_than:${ARCHIVE_AFTER_DAYS}d -is:starred`, 0, ARCHIVE_MAX);
     for (let i = 0; i < threads.length; i += 100) GmailApp.moveThreadsToArchive(threads.slice(i, i + 100));
     console.log(`Promotions de plus de ${ARCHIVE_AFTER_DAYS} jours archivées : ${threads.length} (rien n'est supprimé).`);
+    logArchive(threads.length);
     return threads.length;
   };
 
-  return { collect, forBriefing, archiveOld };
+  return { collect, forBriefing, archiveOld, archivedLast24h };
 })();

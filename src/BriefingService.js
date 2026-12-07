@@ -507,7 +507,8 @@ const BriefingService = (() => {
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
     const geminiTips = safely('Astuces Gemini', () => GeminiTipsService.listForDay(), []);
     const promoOffers = safely('Offres des enseignes', () => PromoDigestService.forBriefing(), []);
-    const promoArchived = safely('Rangement des anciennes promotions', () => PromoDigestService.archiveOld(), 0);
+    // L'archivage tourne à part (toutes les 2 heures) pour garder le briefing rapide : ici, on lit seulement le total.
+    const promoArchived = safely('Anciennes promotions archivées', () => PromoDigestService.archivedLast24h(), 0);
     safely('Tri de la boîte d’arrivée des tâches', () => TasksRefonteService.sortInbox(), null);
     const todayTasks = safely('Tâches du jour', () => TasksRefonteService.forBriefing(), null);
     safely('Liens du programme dans l’agenda', () => AgendaLinksService.sync(false), 0);
