@@ -90,6 +90,9 @@ const SuiviService = (() => {
     return kept.join(' ').slice(0, 400);
   };
 
+  /** Vrai pour une réponse écrite par l'utilisateur (pas un second briefing rangé dans la même conversation). */
+  const myReply = (m, me) => (!me || String(m.getFrom()).toLowerCase().indexOf(me) >= 0) && /^\s*(re|ré|réf|aw)\s*:/i.test(m.getSubject() || '');
+
   /** Réponses de l'utilisateur au débriefing envoyé le jour `isoDay`. */
   const debriefReplies = (isoDay) => {
     const me = String(Config.getRecipientEmail() || '').toLowerCase();
@@ -98,9 +101,36 @@ const SuiviService = (() => {
       const messages = thread.getMessages();
       if (messages.length < 2 || iso(messages[0].getDate()) !== isoDay) return;
       messages.slice(1).forEach((m) => {
-        if (me && String(m.getFrom()).toLowerCase().indexOf(me) < 0) return;
+        if (!myReply(m, me)) return;
         const text = cleanReply(m.getPlainBody());
         if (text) out.push(text);
+      });
+    });
+    return out;
+  };
+
+  /** Une journée de suivi va de 04h00 à 04h00 le lendemain (une réponse à 1h du matin compte pour la veille). */
+  const DAY_SHIFT_MS = 4 * 3600000;
+  const HIER_RE = /^\s*hier\b\s*[,:\-–]?\s*/i;
+
+  /**
+   * Réponses de l'utilisateur au briefing du matin, écrites pendant la journée `isoDay` (04h → 04h).
+   * Une réponse qui commence par « hier » parle de la veille : elle est notée avec sa date.
+   */
+  const briefingReplies = (isoDay) => {
+    const me = String(Config.getRecipientEmail() || '').toLowerCase();
+    const { start, end } = bounds(isoDay);
+    const from = start.getTime() + DAY_SHIFT_MS;
+    const to = end.getTime() + DAY_SHIFT_MS;
+    const veille = shortDate(iso(new Date(start.getTime() - 12 * 3600000)));
+    const out = [];
+    GmailApp.search('subject:"Mon Briefing Quotidien" newer_than:4d', 0, 10).forEach((thread) => {
+      thread.getMessages().slice(1).forEach((m) => {
+        const t = m.getDate().getTime();
+        if (t < from || t >= to || !myReply(m, me)) return;
+        const text = cleanReply(m.getPlainBody());
+        if (!text) return;
+        out.push(HIER_RE.test(text) ? `${text.replace(HIER_RE, '')} (le ${veille})` : text);
       });
     });
     return out;
@@ -131,6 +161,11 @@ const SuiviService = (() => {
       day.said.push(...debriefReplies(isoDay));
     } catch (e) {
       console.warn(`Suivi : réponses au débriefing illisibles — ${e.message}`);
+    }
+    try {
+      day.said.push(...briefingReplies(isoDay));
+    } catch (e) {
+      console.warn(`Suivi : réponses au briefing illisibles — ${e.message}`);
     }
     return day;
   };
@@ -203,7 +238,7 @@ const SuiviService = (() => {
   };
 
   /** Comment dire au secrétaire ce qu'on a fait (texte commun au briefing et au débriefing). */
-  const HOW_TO = 'Pour noter ce que tu as fait : réponds au débriefing du soir en une ligne, ou dis à Gemini « Ajoute une tâche : Fait sport 30 min ». Une tâche finie dans Google Tasks ? Coche-la, elle est comptée toute seule.';
+  const HOW_TO = 'Pour noter ce que tu as fait : réponds en une ligne à ce briefing ou au débriefing du soir (commence par « hier » si tu parles de la veille), ou dis à Gemini « Ajoute une tâche : Fait sport 30 min ». Une tâche finie dans Google Tasks ? Coche-la, elle est comptée toute seule.';
 
   return { open, recordYesterday, summary, url, HOW_TO, _cleanReply: cleanReply };
 })();
