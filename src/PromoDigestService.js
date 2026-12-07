@@ -3,7 +3,11 @@
  * reçues des marques que l'utilisateur aime (onglet Promotions de Gmail, dernières 24 h).
  *
  * Les alertes emploi, les réseaux sociaux et les mails de sécurité ne sont pas concernés :
- * ils ont déjà leur place ailleurs dans le briefing. Lecture seule : rien n'est lu, rangé ni supprimé.
+ * ils ont déjà leur place ailleurs dans le briefing. Le résumé ne marque rien comme lu.
+ *
+ * archiveOld() (accord de l'utilisateur du 07/12/2026) : les promotions de plus de 7 jours encore dans
+ * la boîte de réception sont ARCHIVÉES (rangées dans « Tous les messages »), jamais supprimées.
+ * Les mails suivis d'une étoile ne sont pas touchés.
  */
 const PromoDigestService = (() => {
   const MAX_THREADS = 30;
@@ -60,5 +64,21 @@ const PromoDigestService = (() => {
     });
   };
 
-  return { collect, forBriefing };
+  /** Âge minimal (jours) d'une promotion avant d'être archivée. */
+  const ARCHIVE_AFTER_DAYS = 7;
+  /** Nombre maximal de conversations archivées par matin (le reste suivra les jours suivants). */
+  const ARCHIVE_MAX = 300;
+
+  /**
+   * Archive les promotions de plus de 7 jours (jamais supprimées, toujours retrouvables par la recherche).
+   * @returns {number} Nombre de conversations archivées.
+   */
+  const archiveOld = () => {
+    const threads = GmailApp.search(`category:promotions in:inbox older_than:${ARCHIVE_AFTER_DAYS}d -is:starred`, 0, ARCHIVE_MAX);
+    for (let i = 0; i < threads.length; i += 100) GmailApp.moveThreadsToArchive(threads.slice(i, i + 100));
+    console.log(`Promotions de plus de ${ARCHIVE_AFTER_DAYS} jours archivées : ${threads.length} (rien n'est supprimé).`);
+    return threads.length;
+  };
+
+  return { collect, forBriefing, archiveOld };
 })();

@@ -182,7 +182,7 @@ const TasksRefonteService = (() => {
     const inbox = map['Mes tâches'] || lists[0];
     const tasks = listTasks(inbox.id);
     let count = 0;
-    tasks.filter((t) => !t.parent && t.title).forEach((t) => {
+    tasks.filter((t) => !t.parent && t.title && !DONE_RE.test(t.title)).forEach((t) => {
       const target = classify(t.title);
       if (!target || !map[target]) return;
       const kids = tasks.filter((c) => c.parent === t.id).length;
@@ -192,5 +192,76 @@ const TasksRefonteService = (() => {
     return count;
   };
 
-  return { plan, sortInbox, classify };
+  /** Listes ignorées par le briefing et le suivi : archives et listes-mémos (valise, recettes). */
+  const SKIP_LIST = /^(ARCHIVE|LISTE) - /i;
+  /** Tâche « Fait … » : l'utilisateur dit au secrétaire ce qu'il a fait (via Gemini ou Google Tasks). */
+  const DONE_RE = /^\s*fait\b\s*[:\-–]?\s*/i;
+  const activeLists = () => getLists().filter((l) => !SKIP_LIST.test(l.title));
+
+  /**
+   * Tâches à faire aujourd'hui et en retard, d'après leur date d'échéance (toutes les listes actives).
+   * @returns {{today: Array, overdue: Array, todayCount: number, overdueCount: number, undated: number, url: string}}
+   */
+  const forBriefing = () => {
+    const tz = Config.DEFAULTS.TIMEZONE;
+    const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+    const dueToday = [];
+    const overdue = [];
+    let undated = 0;
+    activeLists().forEach((l) => listTasks(l.id).forEach((t) => {
+      if (!t.title || DONE_RE.test(t.title)) return;
+      if (!t.due) { undated++; return; }
+      const day = String(t.due).slice(0, 10); // l'échéance Google Tasks est une date (sans heure)
+      const item = { title: t.title, list: l.title, dueLabel: `${day.slice(8, 10)}/${day.slice(5, 7)}`, day };
+      if (day < today) overdue.push(item);
+      else if (day === today) dueToday.push(item);
+    }));
+    overdue.sort((a, b) => (a.day < b.day ? -1 : 1));
+    dueToday.sort((a, b) => (a.list < b.list ? -1 : 1));
+    console.log(`Tâches du jour : ${dueToday.length} aujourd'hui, ${overdue.length} en retard, ${undated} sans date.`);
+    return { today: dueToday.slice(0, 15), overdue: overdue.slice(0, 10), todayCount: dueToday.length, overdueCount: overdue.length, undated, url: 'https://tasks.google.com/' };
+  };
+
+  /**
+   * Titres des tâches cochées « terminée » entre deux instants (hors tâches « Fait … »).
+   * @param {Date} from
+   * @param {Date} to
+   * @returns {Array<string>}
+   */
+  const completedBetween = (from, to) => {
+    const titles = [];
+    activeLists().forEach((l) => {
+      let pageToken;
+      do {
+        const page = Tasks.Tasks.list(l.id, { maxResults: 100, showCompleted: true, showHidden: true, completedMin: from.toISOString(), completedMax: to.toISOString(), pageToken });
+        (page.items || []).forEach((t) => {
+          if (t.status === 'completed' && t.title && !DONE_RE.test(t.title)) titles.push(t.title);
+        });
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+    });
+    return titles;
+  };
+
+  /**
+   * Relève les tâches « Fait … » encore ouvertes datées de `isoDay` ou avant (une tâche créée avant 4 h
+   * du matin compte pour la veille), puis les coche « terminée » pour vider la liste. Rien n'est supprimé.
+   * @param {string} isoDay - « yyyy-MM-dd ».
+   * @returns {Array<{day: string, text: string}>}
+   */
+  const takeDoneNotes = (isoDay) => {
+    const tz = Config.DEFAULTS.TIMEZONE;
+    const notes = [];
+    activeLists().forEach((l) => listTasks(l.id).forEach((t) => {
+      if (!t.title || !DONE_RE.test(t.title)) return;
+      const day = Utilities.formatDate(new Date(new Date(t.updated).getTime() - 4 * 3600000), tz, 'yyyy-MM-dd');
+      if (day > isoDay) return; // pour le jour suivant
+      const text = t.title.replace(DONE_RE, '').trim() + (t.notes ? ` (${String(t.notes).trim().slice(0, 120)})` : '');
+      if (text) notes.push({ day, text });
+      Tasks.Tasks.patch({ status: 'completed' }, l.id, t.id);
+    }));
+    return notes;
+  };
+
+  return { plan, sortInbox, classify, forBriefing, completedBetween, takeDoneNotes, DONE_RE };
 })();

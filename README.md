@@ -52,7 +52,11 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `OfferMatchService.js` | Offres proposées : garde les offres reçues dans les villes visées (Suisse : Morges, Nyon, Genève, Fribourg, Neuchâtel, Berne ; France : environ 30 min autour d’Annemasse), les fait noter sur 10 par Gemini selon le CV (propriété `CV_TEXT`), ajoute au tableau celles notées 6 ou plus (statut « Proposée »). Statut « Go » : lettre de motivation rangée dans les brouillons Gmail, jamais envoyée. |
 | `GeminiTipsService.js` | L’astuce Gemini du jour : une fonction de Gemini et de l’écosystème Google expliquée simplement, avec un exemple à copier (rotation quotidienne, sans appel à l’IA). |
 | `MeetingPrepService.js` | Mails et documents liés aux rendez-vous du jour ou du lendemain. |
-| `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. |
+| `EveningDebriefService.js` | Débriefing du soir et rappel la veille d’une échéance. Partie « Ta journée » : tâches cochées aujourd’hui et invitation à répondre en une ligne pour le suivi. |
+| `SuiviService.js` | Carnet de suivi quotidien : chaque matin, la journée d’hier est notée dans le tableau « Suivi quotidien — mon secrétaire » (propriété `SUIVI_SHEET_ID`, créé tout seul dans « 05 PERSO & FAMILLE ») : candidatures Suisse/France, tâches cochées, et ce que l’utilisateur dit avoir fait (tâche « Fait … » créée à la main ou via Gemini, ou réponse au débriefing du soir). La colonne « Note perso » n’est jamais écrasée. Total de la semaine dans le bilan du vendredi. |
+| `TasksRefonteService.js` | Réorganisation de Google Tasks, tri quotidien de « Mes tâches », tâches du jour et en retard pour le briefing (d’après leur date d’échéance). |
+| `PromoDigestService.js` | « Les offres de tes enseignes » (promotions des 24 dernières heures) et archivage des promotions de plus de 7 jours (jamais supprimées, les mails étoilés ne sont pas touchés). |
+| `AgendaLinksService.js` | Liens du Doc « programme » recopiés chaque matin dans les blocs de la semaine type. |
 | `Template.html` | E-mail HTML responsive. |
 
 ### Garantie anti-timeout (limite Apps Script de 6 minutes)

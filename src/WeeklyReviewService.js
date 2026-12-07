@@ -195,6 +195,13 @@ const WeeklyReviewService = (() => {
           return null;
         }
       })(),
+      suivi: (() => {
+        try {
+          return SuiviService.summary(mondayIso, isoDay(new Date(now.getTime() - 86400000)));
+        } catch {
+          return null;
+        }
+      })(),
       movedFiles,
       deadlines: upcomingDeadlines(urgentFiles, FRIDAY_DEADLINE_DAYS)
     };

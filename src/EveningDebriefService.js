@@ -229,6 +229,27 @@ const EveningDebriefService = (() => {
       text.push(...BriefingService.renderApplicationsText(applications));
     }
 
+    // 3 ter. Ta journée (suivi) : tâches cochées aujourd'hui + invitation à répondre en une ligne.
+    let doneToday = [];
+    try {
+      const start = new Date(Utilities.formatDate(now, tz(), "yyyy-MM-dd'T'00:00:00XXX"));
+      doneToday = TasksRefonteService.completedBetween(start, now);
+    } catch (e) {
+      console.warn(`Débriefing : tâches terminées illisibles — ${e.message}`);
+    }
+    html.push(section(
+      'Ta journée (suivi)',
+      (doneToday.length > 0
+        ? `<div style="font-size:12.5px;color:#374151;margin-bottom:4px;">Tâches cochées aujourd’hui : <strong>${doneToday.length}</strong></div>${list(doneToday.slice(0, 8).map(esc))}`
+        : '<div style="font-size:12.5px;color:#374151;">Aucune tâche cochée dans Google Tasks aujourd’hui.</div>') +
+        '<div style="font-size:12.5px;color:#115E59;margin-top:6px;"><strong>Réponds à ce mail en une ligne</strong> pour dire ce que tu as fait (exemple : « sport ok, DSCG 1 h, 2 candidatures »). C’est noté demain matin dans ton suivi.</div>' +
+        `<div style="font-size:11.5px;color:#6B7280;margin-top:4px;">Autre moyen : dis à Gemini « Ajoute une tâche : Fait sport 30 min ».${SuiviService.url() ? ` ${link(SuiviService.url(), 'Ouvrir mon suivi')}` : ''}</div>`,
+      '#115E59'
+    ));
+    text.push('=== TA JOURNÉE (SUIVI) ===');
+    text.push(doneToday.length > 0 ? `Tâches cochées aujourd’hui : ${doneToday.length} — ${doneToday.slice(0, 8).join(' ; ')}` : 'Aucune tâche cochée dans Google Tasks aujourd’hui.');
+    text.push('Réponds à ce mail en une ligne pour dire ce que tu as fait (exemple : « sport ok, DSCG 1 h, 2 candidatures »). C’est noté demain matin dans ton suivi.', '');
+
     // 4. Demain : rendez-vous et préparation
     let special = [];
     let tomorrowRoutine = 0;

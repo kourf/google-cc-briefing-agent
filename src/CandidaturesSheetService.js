@@ -577,6 +577,19 @@ const CandidaturesSheetService = (() => {
     return today;
   };
 
+  /**
+   * Candidatures envoyées un jour donné (pour le suivi quotidien).
+   * @param {Date} date - n'importe quel instant du jour voulu.
+   * @returns {{suisse: number, france: number, autre: number, total: number}|null}
+   */
+  const dayCounts = (date) => {
+    const sheet = SpreadsheetApp.openById(sheetId()).getSheetByName(TAB);
+    if (!sheet) return null;
+    const start = dayStart(date);
+    const c = countSent(readLines(sheet), start, start + DAY_MS);
+    return { suisse: c.suisse, france: c.france, autre: c.autre, total: c.total };
+  };
+
   /** Une ligne lisible : « Suisse 2/3 • France 1/3 ». */
   const progressText = (p) =>
     `Suisse ${p.suisse}/${p.target.suisse} • France ${p.france}/${p.target.france}${p.autre > 0 ? ` • ${p.autre} sans ville reconnue (remplissez la colonne Ville)` : ''}`;
@@ -664,6 +677,7 @@ const CandidaturesSheetService = (() => {
     sync,
     forBriefing,
     todayProgress,
+    dayCounts,
     progressText,
     isWorkDay,
     /** Outils partagés avec OfferMatchService (offres proposées, lettres). */

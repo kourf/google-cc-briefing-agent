@@ -478,6 +478,10 @@ const BriefingService = (() => {
       console.warn(`Dossiers urgents : ${e.message}`);
     }
 
+    // Suivi d'hier : avant le bilan du vendredi (qui l'additionne) et avant le tri des tâches
+    // (il relève d'abord les tâches « Fait … »).
+    const suivi = safely('Suivi quotidien', () => SuiviService.recordYesterday(), null);
+
     // Journal du jour, puis rendez-vous hebdomadaire (vendredi : bilan ; dimanche : semaine à venir).
     WeeklyReviewService.record({ totalEmails: emails.length, urgentItems, jobOffers, urgentFiles });
     const weeklyMode = params.weeklyMode !== undefined ? params.weeklyMode : WeeklyReviewService.modeFor(now);
@@ -503,7 +507,9 @@ const BriefingService = (() => {
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
     const geminiTips = safely('Astuces Gemini', () => GeminiTipsService.listForDay(), []);
     const promoOffers = safely('Offres des enseignes', () => PromoDigestService.forBriefing(), []);
+    const promoArchived = safely('Rangement des anciennes promotions', () => PromoDigestService.archiveOld(), 0);
     safely('Tri de la boîte d’arrivée des tâches', () => TasksRefonteService.sortInbox(), null);
+    const todayTasks = safely('Tâches du jour', () => TasksRefonteService.forBriefing(), null);
     safely('Liens du programme dans l’agenda', () => AgendaLinksService.sync(false), 0);
 
     const weather = buildWeather(todayEvents);
@@ -552,7 +558,11 @@ const BriefingService = (() => {
       instructions,
       history,
       geminiTips,
-      promoOffers
+      promoOffers,
+      promoArchived,
+      suivi,
+      suiviHowTo: SuiviService.HOW_TO,
+      todayTasks
     };
 
     const plural = stats.urgentCount > 1 ? 's' : '';
@@ -850,6 +860,21 @@ const BriefingService = (() => {
       lines.push('À anticiper demain : rien de particulier, journée type habituelle.');
     }
     lines.push('');
+    const tt = data.todayTasks;
+    if (tt && (tt.todayCount > 0 || tt.overdueCount > 0)) {
+      lines.push(`=== TES TÂCHES DU JOUR (${tt.todayCount}${tt.overdueCount > 0 ? `, ${tt.overdueCount} EN RETARD` : ''}) ===`);
+      tt.today.forEach((t) => lines.push(`- ${t.title} (${t.list})`));
+      tt.overdue.forEach((t) => lines.push(`- En retard : ${t.title} (prévu le ${t.dueLabel}, ${t.list})`));
+      lines.push(`Une tâche finie ? Coche-la dans Google Tasks : ${tt.url}`, '');
+    }
+    const sv = data.suivi;
+    if (sv) {
+      lines.push(`=== TON SUIVI : ${sv.label.toUpperCase()}${sv.isDayOff ? ' (JOUR OFF)' : ''} ===`);
+      lines.push(`Candidatures : Suisse ${sv.suisse} • France ${sv.france} • Tâches terminées : ${sv.tasksCount}`);
+      if (sv.tasks.length > 0) lines.push(`Terminé : ${sv.tasks.join(' ; ')}`);
+      if (sv.said.length > 0) lines.push(`Tu as dit : ${sv.said.join(' ; ')}`);
+      lines.push(data.suiviHowTo, sv.url ? `Mon suivi : ${sv.url}` : '', '');
+    }
     lines.push(...renderMeetingPrepText(data.meetingPrep, 'PRÉPARER VOS RENDEZ-VOUS'));
 
     if (data.weatherAdviceText) {
@@ -924,6 +949,10 @@ const BriefingService = (() => {
     if (data.promoOffers && data.promoOffers.length > 0) {
       lines.push(`=== LES OFFRES DE TES ENSEIGNES (${data.promoOffers.length}) ===`);
       data.promoOffers.forEach((o) => lines.push(`- ${o.enseigne} : ${o.offre}${o.dateFin ? ` (fin : ${o.dateFin})` : ''}`));
+      if (!(data.promoArchived > 0)) lines.push('');
+    }
+    if (data.promoArchived > 0) {
+      lines.push(`Boîte allégée : ${data.promoArchived} promotion(s) de plus de 7 jours rangée(s) dans « Tous les messages » (rien n’est supprimé).`);
       lines.push('');
     }
 
