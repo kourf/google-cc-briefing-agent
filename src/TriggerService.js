@@ -1,7 +1,7 @@
 /**
  * Google CC Briefing Agent
  * TriggerService.js — Déclencheur exact de 06:00:00 (Europe/Paris) auto-reprogrammé chaque jour,
- * watchdog quotidien de 07h00 et nettoyage des déclencheurs obsolètes.
+ * watchdog quotidien vers 06h30 et nettoyage des déclencheurs obsolètes.
  *
  * @author Kouroufia
  * @version 3.0.0
@@ -99,18 +99,32 @@ const TriggerService = (() => {
   };
 
   /**
-   * Installe le watchdog quotidien (créneau 07h-08h) qui rattrape un briefing manqué.
+   * Installe le watchdog quotidien (vers 06h30, entre 06h15 et 06h45) qui rattrape un briefing manqué.
    */
+  const WATCHDOG_SLOT_KEY = 'WATCHDOG_SLOT';
+  const watchdogSlot = () => `${Config.DEFAULTS.WATCHDOG_HOUR}:${Config.DEFAULTS.WATCHDOG_MINUTE}`;
+
   const setupWatchdogTrigger = () => {
     deleteTriggersFor([WATCHDOG_FUNCTION_NAME]);
     const tz = Config.DEFAULTS.TIMEZONE;
+    const { WATCHDOG_HOUR, WATCHDOG_MINUTE } = Config.DEFAULTS;
     ScriptApp.newTrigger(WATCHDOG_FUNCTION_NAME)
       .timeBased()
       .everyDays(1)
-      .atHour(Config.DEFAULTS.WATCHDOG_HOUR)
+      .atHour(WATCHDOG_HOUR)
+      .nearMinute(WATCHDOG_MINUTE)
       .inTimezone(tz)
       .create();
-    console.log(`Watchdog quotidien installé à ${Config.DEFAULTS.WATCHDOG_HOUR}h00 (${tz}).`);
+    PropertiesService.getScriptProperties().setProperty(WATCHDOG_SLOT_KEY, watchdogSlot());
+    console.log(`Watchdog quotidien installé vers ${WATCHDOG_HOUR}h${String(WATCHDOG_MINUTE).padStart(2, '0')} (${tz}).`);
+  };
+
+  /** Réinstalle le watchdog s'il manque ou s'il est encore sur l'ancien créneau (07h00). */
+  const ensureWatchdogSlot = () => {
+    const present = ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === WATCHDOG_FUNCTION_NAME);
+    const slot = PropertiesService.getScriptProperties().getProperty(WATCHDOG_SLOT_KEY);
+    if (present && slot === watchdogSlot()) return;
+    setupWatchdogTrigger();
   };
 
   /**
@@ -138,6 +152,7 @@ const TriggerService = (() => {
    */
   const ensureFollowUpTriggers = () => {
     try {
+      ensureWatchdogSlot();
       const handlers = ScriptApp.getProjectTriggers().map((t) => t.getHandlerFunction());
       if (!handlers.includes(FOLLOW_UP_FUNCTION_NAME)) {
         ScriptApp.newTrigger(FOLLOW_UP_FUNCTION_NAME).timeBased().everyHours(URGENT_FILES_EVERY_HOURS).create();
@@ -160,7 +175,7 @@ const TriggerService = (() => {
     }
   };
 
-  /** Installe l'architecture complète : 06:00:00 exact + watchdog 07h00 + tâches toutes les 2 h + débriefing 21h. */
+  /** Installe l'architecture complète : 06:00:00 exact + watchdog 06h30 + tâches toutes les 2 h + débriefing 21h. */
   const setupAllTriggers = () => {
     setupDailyTrigger();
     setupWatchdogTrigger();

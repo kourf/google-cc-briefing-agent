@@ -37,7 +37,9 @@ const Config = (() => {
     TEST_LOOKBACK_HOURS: 24,
     TRIGGER_HOUR: 6,
     TRIGGER_MINUTE: 0,
-    WATCHDOG_HOUR: 7,
+    WATCHDOG_HOUR: 6,
+    /** Gardien vers 06h30 (± 15 min) : juste après le briefing de 06:00, qui dure environ 1 min. */
+    WATCHDOG_MINUTE: 30,
 
     // Gemini
     GEMINI_MODEL: 'gemini-3.1-flash-lite',

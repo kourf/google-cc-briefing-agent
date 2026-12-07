@@ -3,7 +3,7 @@
  * Code.js — Points d'entrée officiels (visibles dans l'éditeur Apps Script) :
  *   1. runDailyBriefing        : exécution automatique de production à 06:00:00 pile.
  *   2. runBriefingNow          : envoi immédiat sur demande (dernières 24 h).
- *   3. watchdogSafetyCheck     : filet de sécurité quotidien de 07h00.
+ *   3. watchdogSafetyCheck     : filet de sécurité quotidien vers 06h30.
  *   4. reparerEtActiverBriefing: réparation et réactivation complète en un clic.
  *   5. diagnostiquerBriefing   : diagnostic de santé avec rapport par e-mail.
  *
@@ -406,12 +406,12 @@ function runBriefingNow() {
 }
 
 /**
- * 3. FILET DE SÉCURITÉ AUTOMATIQUE (WATCHDOG 07:00)
+ * 3. FILET DE SÉCURITÉ AUTOMATIQUE (WATCHDOG VERS 06:30)
  * Si le briefing de 06:00 n'est pas parti (panne Google, déclencheur perdu), il est envoyé
  * immédiatement ; dans tous les cas, le déclencheur du lendemain est vérifié.
  */
 function watchdogSafetyCheck() {
-  console.log('=== Watchdog de sécurité (07h00) ===');
+  console.log('=== Watchdog de sécurité (vers 06h30) ===');
   if (StateService.hasRunToday()) {
     console.log('Briefing déjà envoyé aujourd’hui. Vérification du déclencheur de demain.');
     TriggerService.setupDailyTrigger();
@@ -424,7 +424,7 @@ function watchdogSafetyCheck() {
 /**
  * 4. RÉPARATION ET RÉACTIVATION COMPLÈTE EN 1 CLIC
  * - Recalibre le checkpoint sur les dernières 24 h.
- * - Réinstalle le déclencheur exact de 06:00:00 et le watchdog de 07h00.
+ * - Réinstalle le déclencheur exact de 06:00:00 et le watchdog de 06h30.
  * - Envoie immédiatement un briefing pour confirmer la réception.
  * @returns {Object} Résultat de l'envoi.
  */
@@ -511,7 +511,7 @@ function diagnostiquerBriefing() {
       <p>État de vos services au ${Utilities.formatDate(new Date(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy à HH:mm')} :</p>
       <ul>${items}</ul>
       <hr style="margin:20px 0;border:0;border-top:1px solid #E5E7EB;">
-      <p style="color:#047857;font-weight:bold;">Déclencheurs de 06:00:00 et watchdog de 07h00 réinstallés.</p>
+      <p style="color:#047857;font-weight:bold;">Déclencheurs de 06:00:00 et watchdog de 06h30 réinstallés.</p>
     </div>`;
     GmailApp.sendEmail(recipient, '[Diagnostic] Statut de votre Briefing Quotidien', report.map((r) => r.line).join('\n'), {
       htmlBody: html,

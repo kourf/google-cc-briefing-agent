@@ -45,7 +45,7 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | `BriefingService.js` | Assemblage, rendu HTML et texte, envoi. |
 | `DevOpsAgentService.js` | Agent de Contrôle & Bon Fonctionnement. |
 | `StateService.js` | Verrou d'exécution, checkpoint des e-mails, anti-double envoi. |
-| `TriggerService.js` | Déclencheur exact de 06:00:00 (calcul explicite du fuseau et du changement d'heure) et watchdog de 07h00. |
+| `TriggerService.js` | Déclencheur exact de 06:00:00 (calcul explicite du fuseau et du changement d'heure) et watchdog vers 06h30. |
 | `VideoDigestService.js` | Vidéos suivies : dernière vidéo de chaque chaîne (API YouTube), résumé Gemini, mémoire `VIDEO_DIGEST::`. |
 | `JobApplicationsService.js` | Suivi des candidatures et brouillons de relance (mémoire `JOB_APPLICATIONS`). |
 | `CandidaturesSheetService.js` | Tableau Google Sheets des candidatures : onglet propre « Candidatures » (l’onglet d’origine reste intact), complété toutes les 2 heures depuis Gmail, chiffres repris dans le briefing. Nécessite l’autorisation Google Sheets. |
@@ -74,8 +74,8 @@ Vos e-mails restent intacts : aucun message n'est marqué comme lu, archivé ou 
 | :--- | :--- |
 | `runDailyBriefing` | Exécution automatique de production à 06:00:00, qui se reprogramme chaque jour (même en cas d'erreur). |
 | `runBriefingNow` | Envoi immédiat sur les dernières 24 h, sans toucher au checkpoint de production. |
-| `watchdogSafetyCheck` | Filet de sécurité quotidien à 07h00 : rattrape un briefing manqué et vérifie le déclencheur du lendemain. |
-| `reparerEtActiverBriefing` | Réparation en un clic : recalibre le checkpoint, réinstalle les déclencheurs (06:00 et 07:00) et envoie un briefing de confirmation. |
+| `watchdogSafetyCheck` | Filet de sécurité quotidien vers 06h30 : rattrape un briefing manqué et vérifie le déclencheur du lendemain. |
+| `reparerEtActiverBriefing` | Réparation en un clic : recalibre le checkpoint, réinstalle les déclencheurs (06:00 et 06:30) et envoie un briefing de confirmation. |
 | `preparerSuivisAutomatiques` | Toutes les 2 heures : rappels d’échéance, candidatures, résumé des nouvelles vidéos. |
 | `envoyerDebriefingDuSoir` | Chaque soir vers 21h : débriefing de la journée, envoyé seulement s’il y a du neuf (action, échéance, rendez-vous demain, réponse à une candidature). |
 | `testerDebriefingDuSoir` | Essai manuel : envoie le débriefing tout de suite, même sans nouveauté. |

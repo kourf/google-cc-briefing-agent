@@ -97,7 +97,7 @@ const DevOpsAgentService = (() => {
       });
     }
 
-    // 2. Horloge d'envoi automatique (06h00 + filet de sécurité 07h00)
+    // 2. Horloge d'envoi automatique (06h00 + filet de sécurité vers 06h30)
     try {
       const health = TriggerService.getTriggerHealth();
       if (!health.hasMain || !health.hasWatchdog) {
@@ -107,7 +107,7 @@ const DevOpsAgentService = (() => {
           severity: 'WARNING',
           resolved: true,
           message: 'L’envoi automatique du matin n’était plus programmé.',
-          solution: 'Reprogrammation immédiate pour un envoi chaque matin à 06h00 pile, avec une vérification de secours à 07h00.'
+          solution: 'Reprogrammation immédiate pour un envoi chaque matin à 06h00 pile, avec une vérification de secours vers 06h30.'
         });
       }
       recordCheck('l’horloge d’envoi automatique de 06h00', 90);
@@ -118,7 +118,7 @@ const DevOpsAgentService = (() => {
         severity: 'WARNING',
         resolved: false,
         message: 'L’horloge d’envoi automatique n’a pas pu être vérifiée.',
-        solution: 'Une nouvelle vérification aura lieu automatiquement à 07h00.'
+        solution: 'Une nouvelle vérification aura lieu automatiquement vers 06h30.'
       });
     }
 
