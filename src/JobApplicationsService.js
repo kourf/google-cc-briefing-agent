@@ -32,6 +32,17 @@ const JobApplicationsService = (() => {
   const MARKETING_SENDER = /actus|news|newsletter|marketing|magazine|blog|communaut|community|digest/i;
   /** Sites d'emploi : l'expéditeur n'est pas l'employeur, il faut lire le nom dans le mail. */
   const PLATFORM = /jobup|indeed|join\.com|meteojob|linkedin|hellowork|welcometothejungle|jobs\.ch|jobscout24|monster|apec|francetravail|jobteaser|glassdoor|talent\.com|workday|teamtailor|greenhouse|lever\.co|smartrecruiters|softgarden|successfactors|taleo|recruitee|flatchr|nextep|onlyfy|personio|jobsuisse/i;
+  /** Employeur inconnu : un site d'emploi (jobup, Indeed…) n'a pas donné le nom de l'entreprise. */
+  const UNKNOWN_EMPLOYER = 'Employeur non indiqué';
+  const unknownEmployer = (platformName) => `${UNKNOWN_EMPLOYER} (via ${String(platformName || 'un site d’emploi').replace(/\s+apply$/i, '')})`;
+  const isUnknownEmployer = (name) => String(name || '').startsWith(UNKNOWN_EMPLOYER);
+  /** Même intitulé de poste (accents, ponctuation et casse ignorés). */
+  const sameJob = (a, b) => {
+    const n = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    return n(a).length >= 6 && n(a) === n(b) && !/voir le mail/i.test(a);
+  };
+  /** Intitulé du poste : lu dans le mail, sinon tiré de l'objet (« Candidatures via Indeed : Comptable » -> « Comptable »). */
+  const titleOf = (m) => m.job || (typeof CandidaturesSheetService !== 'undefined' && CandidaturesSheetService.jobFromSubject ? CandidaturesSheetService.jobFromSubject(m.subject) : '');
   const clip = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/[\s.,;:!-]+$/, '').slice(0, 60);
 
   /**
@@ -159,7 +170,9 @@ const JobApplicationsService = (() => {
         out.push({
           id: msg.getThread().getId(),
           from,
-          fromName: viaPlatform && read.employer ? read.employer : fromName,
+          // Site d'emploi (jobup, Indeed…) : l'employeur lu dans le mail, sinon « Employeur non indiqué ».
+          // Logiciel de recrutement (onlyfy, Teamtailor…) : le nom affiché est souvent celui de l'employeur.
+          fromName: viaPlatform ? read.employer || (PLATFORM.test(fromName) ? unknownEmployer(fromName || from) : fromName) : fromName,
           job: read.job,
           platform: viaPlatform ? fromName || from : '',
           subject: subject.slice(0, 90),
@@ -261,9 +274,13 @@ const JobApplicationsService = (() => {
       .sort((a, b) => a.date - b.date)
       .forEach((m) => {
         if (sent.some((s) => s.id === m.id || s.to === m.from)) return; // réponse à une candidature par mail
-        const existing = platform.find((p) => p.id === m.id || (m.kind !== 'confirmation' && p.from === m.from && p.status === 'envoyee' && (!m.platform || p.company === m.fromName)));
+        // La réponse d'un employeur peut venir d'un autre site que l'accusé de réception (Indeed puis onlyfy) :
+        // même intitulé de poste dans les 60 jours = même candidature.
+        const existing = platform.find((p) => p.id === m.id || (m.kind !== 'confirmation' && p.status === 'envoyee' &&
+          ((p.from === m.from && (!m.platform || p.company === m.fromName)) || (sameJob(titleOf(p), titleOf(m)) && m.date - p.sentAt <= 60 * DAY_MS))));
         if (existing) {
           if (m.kind !== 'confirmation') Object.assign(existing, { status: m.kind, answeredAt: m.date });
+          if (isUnknownEmployer(existing.company) && m.fromName && !isUnknownEmployer(m.fromName)) existing.company = m.fromName;
           return;
         }
         platform.push({

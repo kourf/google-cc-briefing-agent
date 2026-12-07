@@ -59,7 +59,16 @@ const CandidaturesSheetService = (() => {
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
 
+  /** Entreprise pas encore connue : ne doit jamais servir à rapprocher deux candidatures. */
+  const UNKNOWN_COMPANY = /non indiqu|à préciser|a preciser/i;
+  /** Même intitulé de poste (accents, ponctuation et casse ignorés). */
+  const sameJobTitle = (a, b) => {
+    const x = simplify(a);
+    return x.length >= 6 && x === simplify(b) && !/voir le mail/i.test(String(a));
+  };
+
   const sameCompany = (a, b) => {
+    if (UNKNOWN_COMPANY.test(String(a)) || UNKNOWN_COMPANY.test(String(b))) return false;
     const x = simplify(a);
     const y = simplify(b);
     if (!x || !y) return false;
@@ -322,7 +331,9 @@ const CandidaturesSheetService = (() => {
       const manual = app && data.find((m, j) => j !== i && String(m[COL.ORIGIN]).trim() === 'Saisie manuelle' && !String(m[COL.MAIL]).trim() &&
         sameCompany(m[COL.COMPANY], app.company) && (!toDate(m[COL.DATE]) || Math.abs(toDate(m[COL.DATE]).getTime() - app.sentAt) <= 21 * DAY_MS));
       if (manual) sheet.getRange(data.indexOf(manual) + 2, COL.MAIL + 1).setValue(app.url);
-      if (!app || manual) {
+      // Une ligne qui n'est plus dans la mémoire Gmail (limitée aux 20 dernières) est gardée telle quelle.
+      if (!app) continue;
+      if (manual) {
         sheet.deleteRow(i + 2);
         removed++;
         continue;
@@ -426,7 +437,7 @@ const CandidaturesSheetService = (() => {
       const byMail = rows.find((x) => String(x.r[COL.MAIL]).includes(app.id));
       const byName = byMail || rows.find((x) => {
         if (String(x.r[COL.MAIL]).trim()) return false;
-        if (!sameCompany(x.r[COL.COMPANY], app.company) && !sameCompany(x.r[COL.CONTACT_MAIL], app.to || app.from)) return false;
+        if (!sameCompany(x.r[COL.COMPANY], app.company) && !sameCompany(x.r[COL.CONTACT_MAIL], app.to || app.from) && !sameJobTitle(x.r[COL.JOB], app.job)) return false;
         const d = toDate(x.r[COL.DATE]);
         return !d || Math.abs(d.getTime() - app.sentAt) <= 21 * DAY_MS;
       });
@@ -673,6 +684,7 @@ const CandidaturesSheetService = (() => {
 
   return {
     mettreAuPropre,
+    jobFromSubject,
     reparer,
     sync,
     forBriefing,
