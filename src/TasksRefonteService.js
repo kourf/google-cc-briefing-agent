@@ -182,7 +182,7 @@ const TasksRefonteService = (() => {
     const inbox = map['Mes tâches'] || lists[0];
     const tasks = listTasks(inbox.id);
     let count = 0;
-    tasks.filter((t) => !t.parent && t.title && !DONE_RE.test(t.title)).forEach((t) => {
+    tasks.filter((t) => !t.parent && t.title && !isDoneNote(t, INBOX_TITLE)).forEach((t) => {
       const target = classify(t.title);
       if (!target || !map[target]) return;
       const kids = tasks.filter((c) => c.parent === t.id).length;
@@ -196,6 +196,12 @@ const TasksRefonteService = (() => {
   const SKIP_LIST = /^(ARCHIVE|LISTE) - /i;
   /** Tâche « Fait … » : l'utilisateur dit au secrétaire ce qu'il a fait (via Gemini ou Google Tasks). */
   const DONE_RE = /^\s*fait\b\s*[:\-–]?\s*/i;
+  const INBOX_TITLE = 'Mes tâches';
+  /** Une note « Fait … » n'est jamais confondue avec une vraie tâche : elle est dans « Mes tâches » (là où
+   *  Gemini range ce qu'on lui dicte), sans date d'échéance, et créée ou modifiée depuis moins de 3 jours. */
+  const NOTE_MAX_AGE_MS = 3 * 86400000;
+  const isDoneNote = (t, listTitle) => Boolean(t && t.title) && DONE_RE.test(t.title) && listTitle === INBOX_TITLE &&
+    !t.due && Date.now() - new Date(t.updated).getTime() < NOTE_MAX_AGE_MS;
   const activeLists = () => getLists().filter((l) => !SKIP_LIST.test(l.title));
 
   /**
@@ -209,7 +215,7 @@ const TasksRefonteService = (() => {
     const overdue = [];
     let undated = 0;
     activeLists().forEach((l) => listTasks(l.id).forEach((t) => {
-      if (!t.title || DONE_RE.test(t.title)) return;
+      if (!t.title || isDoneNote(t, l.title)) return;
       if (!t.due) { undated++; return; }
       const day = String(t.due).slice(0, 10); // l'échéance Google Tasks est une date (sans heure)
       const item = { title: t.title, list: l.title, dueLabel: `${day.slice(8, 10)}/${day.slice(5, 7)}`, day };
@@ -235,7 +241,8 @@ const TasksRefonteService = (() => {
       do {
         const page = Tasks.Tasks.list(l.id, { maxResults: 100, showCompleted: true, showHidden: true, completedMin: from.toISOString(), completedMax: to.toISOString(), pageToken });
         (page.items || []).forEach((t) => {
-          if (t.status === 'completed' && t.title && !DONE_RE.test(t.title)) titles.push(t.title);
+          // Les notes « Fait … » cochées par le secrétaire ne comptent pas comme des tâches terminées.
+          if (t.status === 'completed' && t.title && !(l.title === INBOX_TITLE && DONE_RE.test(t.title))) titles.push(t.title);
         });
         pageToken = page.nextPageToken;
       } while (pageToken);
@@ -252,14 +259,16 @@ const TasksRefonteService = (() => {
   const takeDoneNotes = (isoDay) => {
     const tz = Config.DEFAULTS.TIMEZONE;
     const notes = [];
-    activeLists().forEach((l) => listTasks(l.id).forEach((t) => {
-      if (!t.title || !DONE_RE.test(t.title)) return;
+    const inbox = activeLists().find((l) => l.title === INBOX_TITLE);
+    if (!inbox) return notes;
+    listTasks(inbox.id).forEach((t) => {
+      if (!isDoneNote(t, inbox.title)) return;
       const day = Utilities.formatDate(new Date(new Date(t.updated).getTime() - 4 * 3600000), tz, 'yyyy-MM-dd');
       if (day > isoDay) return; // pour le jour suivant
       const text = t.title.replace(DONE_RE, '').trim() + (t.notes ? ` (${String(t.notes).trim().slice(0, 120)})` : '');
       if (text) notes.push({ day, text });
-      Tasks.Tasks.patch({ status: 'completed' }, l.id, t.id);
-    }));
+      Tasks.Tasks.patch({ status: 'completed' }, inbox.id, t.id);
+    });
     return notes;
   };
 
