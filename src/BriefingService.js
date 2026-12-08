@@ -631,8 +631,16 @@ const BriefingService = (() => {
       cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.warning ? ` — ${p.warning}` : ''}${p.url ? ` — ${p.url}` : ''}`));
     }
     if (cs.letters && cs.letters.length > 0) out.push(`Lettres prêtes dans vos brouillons Gmail : ${cs.letters.join(' ; ')}.`);
+    (cs.interviewPreps || []).forEach((p) => {
+      out.push(`FICHE ENTRETIEN — ${p.label}${p.url ? ` — ${p.url}` : ''}`);
+      if (p.entreprise) out.push(p.entreprise);
+      out.push('Questions probables :', ...p.questions.map((q, i) => `  ${i + 1}. ${q}`));
+      if (p.aMettreEnAvant.length > 0) out.push(`À mettre en avant : ${p.aMettreEnAvant.join(' ; ')}`);
+      if (p.aPreparer.length > 0) out.push(`Points faibles à préparer : ${p.aPreparer.join(' ; ')}`);
+      if (!p.fullyRead) out.push('L’offre n’a pas pu être lue en entier : relis-la avant l’entretien.');
+    });
     cs.interviews.forEach((l) => out.push(`• Entretien : ${l}`));
-    cs.toFollowUp.forEach((f) => out.push(`• À relancer : ${f.label} (${f.days} jours sans nouvelle${f.relanced ? ', déjà relancée une fois' : ''})`));
+    cs.toFollowUp.forEach((f) => out.push(`• À relancer : ${f.label} (${f.days} jours sans nouvelle${f.relanced ? ', déjà relancée une fois' : ''})${f.draftReady ? ' — relance prête dans tes brouillons Gmail' : ''}`));
     cs.toApply.forEach((l) => out.push(`• À postuler : ${l}`));
     out.push(`Ouvrir le tableau : ${cs.url}`, '');
     return out;

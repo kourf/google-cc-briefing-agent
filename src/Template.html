@@ -354,12 +354,23 @@
       <? if (cs.letters && cs.letters.length > 0) { ?>
       <div style="font-size: 12.5px; color: #3730A3; margin: 4px 0 6px 0;"><strong>Lettres prêtes dans vos brouillons Gmail :</strong> <?= cs.letters.join(' ; ') ?>. Relisez, joignez votre CV, envoyez.</div>
       <? } ?>
+      <? var preps = cs.interviewPreps || []; for (var ip = 0; ip < preps.length; ip++) { var pp = preps[ip]; ?>
+      <div style="background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 8px; padding: 10px 12px; margin: 6px 0 8px 0;">
+        <div style="font-size: 13px; font-weight: 700; color: #047857; margin-bottom: 4px;">Fiche entretien &mdash; <? if (pp.url) { ?><a href="<?= pp.url ?>" target="_blank" rel="noopener noreferrer" style="color: #047857;"><?= pp.label ?></a><? } else { ?><?= pp.label ?><? } ?></div>
+        <? if (pp.entreprise) { ?><div style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><?= pp.entreprise ?></div><? } ?>
+        <div style="font-size: 12.5px; font-weight: 700; color: #374151;">Questions probables</div>
+        <ol style="margin: 2px 0 4px 0; padding-left: 20px;"><? for (var q = 0; q < pp.questions.length; q++) { ?><li style="font-size: 12.5px; color: #374151;"><?= pp.questions[q] ?></li><? } ?></ol>
+        <? if (pp.aMettreEnAvant.length > 0) { ?><div style="font-size: 12.5px; color: #374151;"><strong>À mettre en avant :</strong> <?= pp.aMettreEnAvant.join(' ; ') ?></div><? } ?>
+        <? if (pp.aPreparer.length > 0) { ?><div style="font-size: 12.5px; color: #374151;"><strong>Points faibles à préparer :</strong> <?= pp.aPreparer.join(' ; ') ?></div><? } ?>
+        <? if (!pp.fullyRead) { ?><div style="font-size: 12px; color: #B45309; margin-top: 4px;">L’offre n’a pas pu être lue en entier : relis-la avant l’entretien.</div><? } ?>
+      </div>
+      <? } ?>
       <ul style="margin: 0; padding-left: 18px;">
         <? for (var ci = 0; ci < cs.interviews.length; ci++) { ?>
         <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #047857;">Entretien</strong> &mdash; <?= cs.interviews[ci] ?></li>
         <? } ?>
         <? for (var cf = 0; cf < cs.toFollowUp.length; cf++) { var fu = cs.toFollowUp[cf]; ?>
-        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #B45309;">À relancer</strong> &mdash; <?= fu.label ?> (<?= fu.days ?> jours sans nouvelle<? if (fu.relanced) { ?>, déjà relancée une fois<? } ?>)</li>
+        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #B45309;">À relancer</strong> &mdash; <?= fu.label ?> (<?= fu.days ?> jours sans nouvelle<? if (fu.relanced) { ?>, déjà relancée une fois<? } ?>)<? if (fu.draftReady) { ?> &mdash; <span style="color: #047857;">relance prête dans tes brouillons Gmail</span><? } ?></li>
         <? } ?>
         <? for (var ca = 0; ca < cs.toApply.length; ca++) { ?>
         <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #1D4ED8;">À postuler</strong> &mdash; <?= cs.toApply[ca] ?></li>

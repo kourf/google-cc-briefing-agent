@@ -886,6 +886,26 @@ const GeminiService = (() => {
     return t.replace(/\n{3,}/g, '\n\n').trim();
   };
 
+  /** Contact de recrutement écrit dans l'offre (jamais deviné). */
+  const CONTACT_RULES = [
+    '- "contactNom" : prénom et nom de la personne à contacter (RH, recruteur) SEULEMENT s\'ils sont écrits dans le texte de l\'offre, sinon vide.',
+    '- "contactFonction" : sa fonction si elle est écrite (ex. « HR Business Partner »), sinon vide.',
+    '- "contactEmail" : son adresse e-mail si elle est écrite dans le texte, sinon vide. N\'invente jamais un nom ni une adresse.'
+  ].join('\n');
+  const CONTACT_SCHEMA = {
+    contactNom: { type: 'STRING' },
+    contactFonction: { type: 'STRING' },
+    contactEmail: { type: 'STRING' }
+  };
+  const cleanContact = (a) => {
+    const email = String((a && a.contactEmail) || '').trim();
+    return {
+      nom: Utils.sanitizeText((a && a.contactNom) || '').slice(0, 60),
+      fonction: Utils.sanitizeText((a && a.contactFonction) || '').slice(0, 60),
+      email: /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) ? email : ''
+    };
+  };
+
   /** Liste de textes courts nettoyés. */
   const cleanList = (list, max) =>
     (Array.isArray(list) ? list : [])
@@ -1139,6 +1159,7 @@ const GeminiService = (() => {
       '- "manques" : 0 à 3 exigences que le profil ne montre pas.',
       '- "pieges" : 0 à 2 points de vigilance (langue exigée, déplacement, intérim déguisé, offre floue…).',
       '- "verdict" : 1 phrase qui résume s\'il faut postuler et pourquoi.',
+      CONTACT_RULES,
       '',
       `PROFIL DU CANDIDAT :\n${profile}`,
       '',
@@ -1164,10 +1185,11 @@ const GeminiService = (() => {
               atouts: { type: 'ARRAY', items: { type: 'STRING' } },
               manques: { type: 'ARRAY', items: { type: 'STRING' } },
               pieges: { type: 'ARRAY', items: { type: 'STRING' } },
-              verdict: { type: 'STRING' }
+              verdict: { type: 'STRING' },
+              ...CONTACT_SCHEMA
             },
             required: ['index', 'note', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict'],
-            propertyOrdering: ['index', 'note', 'lieu', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict']
+            propertyOrdering: ['index', 'note', 'lieu', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict', 'contactNom', 'contactFonction', 'contactEmail']
           }
         }
       },
@@ -1185,7 +1207,8 @@ const GeminiService = (() => {
         atouts: cleanList(a.atouts, 3),
         manques: cleanList(a.manques, 3),
         pieges: cleanList(a.pieges, 2),
-        verdict: Utils.sanitizeText(a.verdict || '')
+        verdict: Utils.sanitizeText(a.verdict || ''),
+        contact: cleanContact(a)
       }));
   };
 
@@ -1205,6 +1228,7 @@ const GeminiService = (() => {
       '- Utilise UNIQUEMENT les expériences, diplômes, outils et chiffres présents dans le profil. N\'invente rien. Ne parle pas des points faibles.',
       '- Pas de crochets ni de champs à compléter, sauf si une information indispensable manque.',
       '- "objet" : objet du mail de candidature, court (ex. « Candidature — Comptable (H/F) »).',
+      CONTACT_RULES,
       '',
       `PROFIL DU CANDIDAT :\n${profile}`,
       '',
@@ -1220,15 +1244,68 @@ const GeminiService = (() => {
         responseMimeType: 'application/json',
         responseSchema: {
           type: 'OBJECT',
-          properties: { objet: { type: 'STRING' }, lettre: { type: 'STRING' } },
+          properties: { objet: { type: 'STRING' }, lettre: { type: 'STRING' }, ...CONTACT_SCHEMA },
           required: ['objet', 'lettre'],
-          propertyOrdering: ['objet', 'lettre']
+          propertyOrdering: ['objet', 'lettre', 'contactNom', 'contactFonction', 'contactEmail']
         }
       },
       minRemainingMs: 30000
     }));
     if (!parsed || !parsed.lettre) return null;
-    return { objet: Utils.sanitizeText(parsed.objet || `Candidature — ${offer.title}`), lettre: layoutLetter(sanitizeMultiline(parsed.lettre)) };
+    return {
+      objet: Utils.sanitizeText(parsed.objet || `Candidature — ${offer.title}`),
+      lettre: layoutLetter(sanitizeMultiline(parsed.lettre)),
+      contact: cleanContact(parsed)
+    };
+  };
+
+  /**
+   * Fiche de préparation d'un entretien d'embauche (statut « Entretien » dans le tableau).
+   * @param {string} profile Texte du CV ou résumé du profil.
+   * @param {{title: string, company: string, text: string}} offer
+   * @returns {{entreprise: string, questions: Array<string>, aMettreEnAvant: Array<string>, aPreparer: Array<string>}|null}
+   */
+  const prepareInterview = (profile, offer) => {
+    const prompt = [
+      `Prépare un candidat à un entretien d'embauche pour le poste « ${offer.title} » chez ${offer.company || 'cette entreprise'}.`,
+      'Français simple, phrases courtes, tutoiement, aucun emoji. N\'invente aucune expérience au candidat.',
+      'CHAMPS :',
+      '- "entreprise" : 1 à 2 phrases sur ce que fait l\'entreprise, d\'après le texte de l\'offre (vide si le texte ne le dit pas).',
+      '- "questions" : les 5 questions les plus probables du recruteur, tirées des exigences de l\'offre.',
+      '- "aMettreEnAvant" : 3 expériences ou compétences du profil à citer, chacune liée à une exigence de l\'offre.',
+      '- "aPreparer" : 2 ou 3 points faibles possibles (exigence absente du profil) avec une piste de réponse honnête.',
+      '',
+      `PROFIL DU CANDIDAT :\n${profile}`,
+      '',
+      `TEXTE DE L'OFFRE : ${offer.text || '(non disponible, base-toi sur l\'intitulé)'}`
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'préparation d\'entretien',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 2048,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            entreprise: { type: 'STRING' },
+            questions: { type: 'ARRAY', items: { type: 'STRING' } },
+            aMettreEnAvant: { type: 'ARRAY', items: { type: 'STRING' } },
+            aPreparer: { type: 'ARRAY', items: { type: 'STRING' } }
+          },
+          required: ['questions', 'aMettreEnAvant', 'aPreparer'],
+          propertyOrdering: ['entreprise', 'questions', 'aMettreEnAvant', 'aPreparer']
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!parsed || !Array.isArray(parsed.questions)) return null;
+    return {
+      entreprise: Utils.sanitizeText(parsed.entreprise || ''),
+      questions: cleanList(parsed.questions, 5),
+      aMettreEnAvant: cleanList(parsed.aMettreEnAvant, 3),
+      aPreparer: cleanList(parsed.aPreparer, 3)
+    };
   };
 
   /**
@@ -1338,6 +1415,7 @@ const GeminiService = (() => {
     writeHistoryCard,
     scoreJobOffers,
     writeCoverLetter,
+    prepareInterview,
     summarizePromos,
     proposeFileName,
     pingPrimaryModel

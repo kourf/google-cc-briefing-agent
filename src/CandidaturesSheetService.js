@@ -36,11 +36,12 @@ const CandidaturesSheetService = (() => {
   const STATUS = Object.freeze({
     PROPOSED: 'Proposée', GO: 'Go', LETTER: 'Lettre prête',
     TODO: 'À postuler', SENT: 'Postulé', RELANCED: 'Relancé', ANSWER: 'Réponse reçue',
-    INTERVIEW: 'Entretien', OFFER: 'Offre reçue', REFUSED: 'Refus', DROPPED: 'Sans suite'
+    INTERVIEW: 'Entretien', OFFER: 'Offre reçue', REFUSED: 'Refus', DROPPED: 'Sans suite',
+    EXPIRED: 'Expirée' // offre proposée restée sans « Go » (ménage automatique)
   });
   const STATUS_LIST = Object.values(STATUS);
   /** Ordre de progression : un statut ne recule jamais. Refus et Sans suite sont définitifs. */
-  const RANK = { 'Proposée': 0, 'Go': 0, 'Lettre prête': 0, 'À postuler': 0, 'Postulé': 1, 'Relancé': 2, 'Réponse reçue': 3, 'Entretien': 4, 'Offre reçue': 5, 'Refus': 9, 'Sans suite': 9 };
+  const RANK = { 'Proposée': 0, 'Go': 0, 'Lettre prête': 0, 'À postuler': 0, 'Postulé': 1, 'Relancé': 2, 'Réponse reçue': 3, 'Entretien': 4, 'Offre reçue': 5, 'Refus': 9, 'Sans suite': 9, 'Expirée': 0 };
   const FROM_MAIL_STATUS = { envoyee: STATUS.SENT, reponse: STATUS.ANSWER, entretien: STATUS.INTERVIEW, refus: STATUS.REFUSED };
 
   const tz = () => Config.DEFAULTS.TIMEZONE;
@@ -174,6 +175,7 @@ const CandidaturesSheetService = (() => {
     sheet.setConditionalFormatRules([
       rule(`=$J2="${STATUS.REFUSED}"`, '#F3F4F6', '#6B7280'),
       rule(`=$J2="${STATUS.DROPPED}"`, '#F3F4F6', '#6B7280'),
+      rule(`=$J2="${STATUS.EXPIRED}"`, '#F3F4F6', '#6B7280'),
       rule(`=$J2="${STATUS.INTERVIEW}"`, '#DCFCE7'),
       rule(`=$J2="${STATUS.OFFER}"`, '#DCFCE7'),
       rule(`=($J2="${STATUS.SENT}")*(N($L2)>=${days})`, '#FFEDD5'),
@@ -450,7 +452,9 @@ const CandidaturesSheetService = (() => {
         const current = String(byName.r[COL.STATUS] || '').trim();
         const changes = [];
         if (!String(byName.r[COL.MAIL]).trim()) changes.push([COL.MAIL, app.url]);
-        if ((RANK[status] || 0) > (RANK[current] || 0) && (RANK[current] || 0) < 9) {
+        // Une réponse arrivée après le passage automatique en « Sans suite » remet la candidature à jour.
+        const lateAnswer = current === STATUS.DROPPED && (RANK[status] || 0) >= RANK[STATUS.ANSWER];
+        if (lateAnswer || ((RANK[status] || 0) > (RANK[current] || 0) && (RANK[current] || 0) < 9)) {
           changes.push([COL.STATUS, status]);
           // La « Prochaine étape » suit le nouveau statut (un refus n'attend plus de réponse).
           const nextFor = status === STATUS.INTERVIEW ? 'Préparer l’entretien' : status === STATUS.REFUSED || status === STATUS.DROPPED ? '' : null;
@@ -460,7 +464,10 @@ const CandidaturesSheetService = (() => {
         if (!toDate(byName.r[COL.DATE]) && (RANK[status] || 0) >= 1) changes.push([COL.DATE, new Date(app.sentAt)]);
         const last = toDate(byName.r[COL.LAST_NEWS]);
         if (app.answeredAt && (!last || app.answeredAt > last.getTime() + DAY_MS)) changes.push([COL.LAST_NEWS, new Date(app.answeredAt)]);
-        changes.forEach(([c, v]) => sheet.getRange(byName.line, c + 1).setValue(v));
+        changes.forEach(([c, v]) => {
+          sheet.getRange(byName.line, c + 1).setValue(v);
+          byName.r[c] = v; // le ménage qui suit voit la ligne à jour
+        });
         if (changes.some(([c]) => c !== COL.MAIL)) updated++;
         continue;
       }
@@ -491,9 +498,176 @@ const CandidaturesSheetService = (() => {
       }
     }
     SpreadsheetApp.flush();
+    let tidied = null;
+    let relances = null;
+    try {
+      ensureStatusList(sheet);
+      tidied = tidy(sheet, rows);
+      relances = prepareRelances(sheet, rows, apps);
+    } catch (error) {
+      console.warn(`Suivi des candidatures : ménage ou relances interrompus — ${error.message}`);
+    }
+    SpreadsheetApp.flush();
     saveView(sheet);
     console.log(`Suivi des candidatures : ${added} ajoutée(s) depuis Gmail, ${updated} statut(s) mis à jour.`);
-    return { added, updated };
+    return { added, updated, tidied, relances };
+  };
+
+  // ---------------------------------------------------------------------------
+  // Ménage automatique et relances (règles du 08/12/2026)
+  // ---------------------------------------------------------------------------
+
+  const AUTO_DROP_DAYS = 60;
+  const PROPOSAL_EXPIRY_DAYS = 14;
+  const RELANCE_KEY = 'SHEET_RELANCES';
+  const RELANCE_MAX_DAYS = 45;
+  const RELANCES_PER_RUN = 3;
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+  /** Adresses automatiques (sites d'emploi, « ne pas répondre ») : une relance n'y serait jamais lue. */
+  const ROBOT_MAIL = /no-?reply|ne-?pas-?repondre|do-?not-?reply|notification|mailer|indeedapply|@(?:[a-z0-9-]+\.)*(?:jobup|indeed|linkedin|meteojob|jobs|jobteaser|welcometothejungle|hellowork|apec|francetravail|monster|jobscout24)\./i;
+
+  /** Le menu « Statut » connaît-il tous les statuts (ex. « Expirée ») ? Sinon on le met à jour, avec les couleurs. */
+  const ensureStatusList = (sheet) => {
+    const rule = sheet.getRange(2, COL.STATUS + 1).getDataValidation();
+    const values = rule ? rule.getCriteriaValues()[0] || [] : [];
+    if (STATUS_LIST.every((s) => values.indexOf(s) >= 0)) return;
+    const rows = Math.max(sheet.getMaxRows() - 1, 1);
+    sheet.getRange(2, COL.STATUS + 1, rows, 1).setDataValidation(
+      SpreadsheetApp.newDataValidation().requireValueInList(STATUS_LIST, true).setAllowInvalid(false)
+        .setHelpText('« Go » : je prépare la lettre de motivation dans vos brouillons Gmail (rien n’est envoyé).').build()
+    );
+    applyColorRules(sheet, rows + 1);
+    console.log('Tableau des candidatures : statut « Expirée » ajouté au menu.');
+  };
+
+  /**
+   * Ménage automatique :
+   * - « Postulé » ou « Relancé » sans aucune nouvelle depuis 60 jours -> « Sans suite » ;
+   * - « Proposée » sans « Go » depuis 14 jours -> « Expirée ».
+   * Une note explique chaque changement. Une réponse qui arrive plus tard remet la candidature à jour toute seule.
+   */
+  const tidy = (sheet, rows) => {
+    const now = Date.now();
+    const stamp = Utilities.formatDate(new Date(now), tz(), 'dd/MM');
+    let dropped = 0;
+    let expired = 0;
+    for (const x of rows) {
+      const status = String(x.r[COL.STATUS]).trim();
+      const notes = String(x.r[COL.NOTES]).trim();
+      let next = '';
+      let note = '';
+      if (status === STATUS.SENT || status === STATUS.RELANCED) {
+        const ref = toDate(x.r[COL.LAST_NEWS]) || toDate(x.r[COL.DATE]);
+        if (!ref || now - ref.getTime() < AUTO_DROP_DAYS * DAY_MS) continue;
+        next = STATUS.DROPPED;
+        note = `Passée en « Sans suite » le ${stamp} : ${AUTO_DROP_DAYS} jours sans nouvelles. Si l’entreprise répond, le statut se met à jour tout seul.`;
+        dropped++;
+      } else if (status === STATUS.PROPOSED) {
+        const m = notes.match(/Proposée le (\d{1,2}\/\d{1,2})/);
+        const ref = m ? toDate(m[1]) : null;
+        if (!ref || now - ref.getTime() < PROPOSAL_EXPIRY_DAYS * DAY_MS) continue;
+        next = STATUS.EXPIRED;
+        note = `Passée en « Expirée » le ${stamp} : pas de « Go » en ${PROPOSAL_EXPIRY_DAYS} jours. Remettez « Go » si l’offre est encore en ligne.`;
+        expired++;
+      } else {
+        continue;
+      }
+      sheet.getRange(x.line, COL.STATUS + 1).setValue(next);
+      sheet.getRange(x.line, COL.NEXT + 1).setValue('');
+      sheet.getRange(x.line, COL.NOTES + 1).setValue(notes ? `${notes}\n${note}` : note);
+      x.r[COL.STATUS] = next;
+      x.r[COL.NEXT] = '';
+    }
+    if (dropped + expired > 0) console.log(`Ménage du tableau : ${dropped} candidature(s) en « Sans suite », ${expired} offre(s) en « Expirée ».`);
+    return { dropped, expired };
+  };
+
+  /**
+   * Relance prête dans les brouillons pour les candidatures du tableau qui ont un e-mail de contact
+   * (celles envoyées depuis Gmail ont déjà la leur, préparée par JobApplicationsService).
+   * Entre 7 et 45 jours sans nouvelles, une seule relance par candidature. Rien n'est jamais envoyé.
+   * Brouillon envoyé par l'utilisateur -> statut « Relancé » ; brouillon supprimé -> pas de nouvelle relance.
+   */
+  const prepareRelances = (sheet, rows, apps) => {
+    const props = PropertiesService.getScriptProperties();
+    let memo = {};
+    try {
+      memo = JSON.parse(props.getProperty(RELANCE_KEY) || '{}') || {};
+    } catch {
+      memo = {};
+    }
+    const now = Date.now();
+    const relanceDays = Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS;
+    const signature = String(props.getProperty('CANDIDATE_NAME') || Config.DEFAULTS.RECIPIENT_NAME).trim();
+    let created = 0;
+    let sent = 0;
+    for (const x of rows) {
+      const r = x.r;
+      const key = `${r[COL.NUM]}|${simplify(r[COL.COMPANY])}`;
+      const rec = memo[key];
+      if (rec) {
+        if (rec.done) continue;
+        let still = false;
+        try {
+          still = Boolean(GmailApp.getDraft(rec.draftId));
+        } catch {
+          still = false;
+        }
+        if (still) continue;
+        rec.done = true;
+        const after = Utilities.formatDate(new Date(rec.at - DAY_MS), tz(), 'yyyy/MM/dd');
+        const wasSent = (GmailApp.search(`in:sent to:(${rec.to}) after:${after}`, 0, 1) || []).length > 0;
+        if (wasSent && String(r[COL.STATUS]).trim() === STATUS.SENT) {
+          sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.RELANCED);
+          sheet.getRange(x.line, COL.NEXT + 1).setValue('Attendre la réponse (relance envoyée)');
+          r[COL.STATUS] = STATUS.RELANCED;
+          sent++;
+        }
+        continue;
+      }
+      if (created >= RELANCES_PER_RUN || String(r[COL.STATUS]).trim() !== STATUS.SENT) continue;
+      if (/Gmail \(auto\)/.test(String(r[COL.ORIGIN]))) continue;
+      const to = String(r[COL.CONTACT_MAIL]).trim();
+      const sentAt = toDate(r[COL.DATE]);
+      if (!EMAIL_RE.test(to) || ROBOT_MAIL.test(to) || !sentAt || toDate(r[COL.LAST_NEWS])) continue;
+      const age = now - sentAt.getTime();
+      if (age < relanceDays * DAY_MS || age > RELANCE_MAX_DAYS * DAY_MS) continue;
+      const link = String(r[COL.MAIL]);
+      if ((apps || []).some((a) => a.id && link.includes(a.id) && a.via !== 'site')) continue; // relance déjà gérée côté Gmail
+      const job = String(r[COL.JOB]).trim() || 'proposé';
+      const contact = String(r[COL.CONTACT]).trim();
+      const subject = `Relance — candidature ${job}`.slice(0, 120);
+      const body = [
+        contact ? `À l’attention de ${contact.replace(/\s*\((.+)\)$/, ', $1')}` : '',
+        'Madame, Monsieur,',
+        '',
+        `Je me permets de revenir vers vous au sujet de ma candidature au poste « ${job} », envoyée le ${Utilities.formatDate(sentAt, tz(), 'dd/MM/yyyy')}.`,
+        '',
+        'Ce poste m’intéresse toujours beaucoup. Je reste disponible pour un échange ou un entretien, à votre convenance, et je peux vous transmettre tout document complémentaire.',
+        '',
+        'Je vous remercie par avance pour votre retour.',
+        '',
+        'Cordialement,',
+        signature
+      ].join('\n').replace(/^\n+/, '').replace(/^(À l’attention[^\n]*)\n/, '$1\n\n');
+      try {
+        const draft = GmailApp.createDraft(to, subject, body);
+        memo[key] = { draftId: draft.getId(), at: now, to };
+        sheet.getRange(x.line, COL.NEXT + 1).setValue(`Relance prête dans Gmail > Brouillons (« ${subject} ») : relisez-la et envoyez-la.`);
+        r[COL.NEXT] = `Relance prête dans Gmail > Brouillons`;
+        created++;
+        console.log(`Relance préparée dans vos brouillons : ${String(r[COL.COMPANY]).trim()} — ${job}.`);
+      } catch (error) {
+        console.warn(`Relance impossible (${String(r[COL.COMPANY]).trim()}) — ${error.message}`);
+      }
+    }
+    const kept = Object.entries(memo).sort((a, b) => b[1].at - a[1].at).slice(0, 60);
+    try {
+      props.setProperty(RELANCE_KEY, JSON.stringify(Object.fromEntries(kept)));
+    } catch (error) {
+      console.warn(`Relances : mémoire non enregistrée — ${error.message}`);
+    }
+    return { created, sent };
   };
 
   // ---------------------------------------------------------------------------
@@ -624,7 +798,12 @@ const CandidaturesSheetService = (() => {
       .filter((r) => [STATUS.SENT, STATUS.RELANCED].includes(String(r[COL.STATUS]).trim()))
       .map((r) => {
         const ref = toDate(r[COL.LAST_NEWS]) || toDate(r[COL.DATE]);
-        return { label: label(r), days: ref ? Math.floor((now - ref.getTime()) / DAY_MS) : null, relanced: String(r[COL.STATUS]).trim() === STATUS.RELANCED };
+        return {
+          label: label(r),
+          days: ref ? Math.floor((now - ref.getTime()) / DAY_MS) : null,
+          relanced: String(r[COL.STATUS]).trim() === STATUS.RELANCED,
+          draftReady: /^Relance prête dans Gmail/.test(String(r[COL.NEXT]))
+        };
       })
       .filter((x) => x.days !== null && x.days >= Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS && x.days <= 60)
       .sort((a, b) => a.days - b.days);
@@ -652,6 +831,25 @@ const CandidaturesSheetService = (() => {
     view.proposals = proposals.slice(0, 6);
     view.proposalsCount = proposals.length;
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
+    // Fiches entretien (préparées par OfferMatchService pour les lignes « Entretien »).
+    view.interviewPreps = lines
+      .filter((r) => String(r[COL.STATUS]).trim() === STATUS.INTERVIEW)
+      .map((r) => {
+        const prep = typeof OfferMatchService !== 'undefined' && OfferMatchService.interviewPrepFor ? OfferMatchService.interviewPrepFor(r) : null;
+        if (!prep) return null;
+        const short = (list) => (list || []).map((s) => String(s).slice(0, 220));
+        return {
+          label: label(r),
+          url: String(r[COL.LINK]).trim(),
+          entreprise: String(prep.entreprise || '').slice(0, 300),
+          questions: short(prep.questions),
+          aMettreEnAvant: short(prep.aMettreEnAvant),
+          aPreparer: short(prep.aPreparer),
+          fullyRead: prep.reading === 'complète'
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 2);
     // Objectif : hier (pour le briefing du matin) et la semaine en cours (pour le bilan du vendredi).
     const today = dayStart(new Date(now));
     view.todayGoal = isWorkDay(new Date(now))
@@ -716,6 +914,8 @@ const CandidaturesSheetService = (() => {
     }),
     // exposés pour les tests locaux
     _countryOf: countryOf,
+    _tidy: tidy,
+    _prepareRelances: prepareRelances,
     _countSent: countSent,
     _cleanRow: cleanRow,
     _toDate: toDate,

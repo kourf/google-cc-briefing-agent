@@ -206,6 +206,32 @@ const OfferMatchService = (() => {
     return `Lecture de la fiche : NON lue (${site} bloque la lecture) — analyse faite sur l’extrait du mail, vérifiez la page avant de postuler`;
   };
 
+  /**
+   * Meilleure fiche d'une ligne du tableau : le lien de l'offre et les autres sites cités dans les notes
+   * (ex. la même offre sur jobup). La première fiche complète sert.
+   * @returns {{text: string, reading: string, company: string, city: string, url: string}}
+   */
+  const offerPage = (r) => {
+    const { COL } = T();
+    const urls = [String(r[COL.LINK]).trim(), ...(String(r[COL.NOTES]).match(/https?:\/\/[^\s)»]+/g) || [])]
+      .filter((u, k, all) => /^https?:\/\//.test(u) && !/google\.com/.test(u) && all.indexOf(u) === k);
+    const found = urls.length > 0 ? fetchPages(urls.map((url) => ({ url }))) : [];
+    const best = found.find((p) => p.reading === READING.complete) || found.find((p) => p.text);
+    return best ? Object.assign({ url: urls[found.indexOf(best)] }, best) : { text: '', reading: READING.none, company: '', city: '', url: '' };
+  };
+
+  /** « Nadège Devaud (HR Business Partner) » pour la colonne Contact. */
+  const contactLabel = (contact) =>
+    contact && contact.nom ? `${contact.nom}${contact.fonction ? ` (${contact.fonction})` : ''}` : '';
+
+  const INTERVIEW_KEY = 'INTERVIEW_PREPS';
+  const INTERVIEWS_PER_RUN = 2;
+  /** Clé d'une candidature pour sa fiche entretien (numéro, entreprise et poste). */
+  const interviewKey = (r) => {
+    const { COL } = T();
+    return hash(`${r[COL.NUM]}|${plain(r[COL.COMPANY])}|${plain(r[COL.JOB])}`);
+  };
+
   /** Profil du candidat : texte du CV (propriété CV_TEXT) ou, à défaut, le profil de recherche. */
   const profileText = () => {
     const cv = String(props().getProperty('CV_TEXT') || '').trim();
@@ -348,6 +374,9 @@ const OfferMatchService = (() => {
       out[COL.CITY] = o.location || (o.zone === 'suisse' ? 'Suisse (ville à vérifier)' : o.zone === 'france' ? 'France (ville à vérifier)' : 'Lieu à vérifier');
       out[COL.CONTRACT] = a.contrat;
       out[COL.LINK] = o.url;
+      // Contact de recrutement, seulement s'il est écrit dans l'offre.
+      out[COL.CONTACT] = contactLabel(a.contact);
+      out[COL.CONTACT_MAIL] = (a.contact && a.contact.email) || '';
       out[COL.STATUS] = STATUS.PROPOSED;
       out[COL.NEXT] = 'Lire l’analyse. Si l’offre vous plaît : mettre « Go » dans Statut (je prépare la lettre dans vos brouillons Gmail).';
       out[COL.NOTES] = `Proposée le ${today()} par l’assistant. ${a.verdict} Adresse à mettre sur la candidature : ${addressFor(out[COL.CITY]).label}.`;
@@ -398,13 +427,8 @@ const OfferMatchService = (() => {
         location: String(r[COL.CITY]).trim(),
         url: String(r[COL.LINK]).trim()
       };
-      // Toutes les adresses connues de l'offre (lien + autres sites cités dans les notes) : la première fiche complète sert.
-      const urls = [offer.url, ...(String(r[COL.NOTES]).match(/https?:\/\/[^\s)»]+/g) || [])]
-        .filter((u, k, all) => u && !/google\.com/.test(u) && all.indexOf(u) === k);
-      const found = urls.length > 0 ? fetchPages(urls.map((url) => ({ url }))) : [];
-      const page = found.find((p) => p.reading === READING.complete) || found.find((p) => p.text) ||
-        { text: '', reading: READING.none, company: '', city: '' };
-      console.log(`Lettre — ${readingLine(page, urls[found.indexOf(page)] || offer.url)}`);
+      const page = offerPage(r);
+      console.log(`Lettre — ${readingLine(page, page.url || offer.url)}`);
       const text = page.text || String(r[COL.DETAIL]).trim();
       if (!offer.company && page.company) {
         offer.company = page.company;
@@ -419,11 +443,24 @@ const OfferMatchService = (() => {
         console.warn(`Lettre non préparée (IA indisponible) : ${offer.title} — nouvel essai au prochain passage.`);
         continue;
       }
-      const contact = String(r[COL.CONTACT_MAIL]).trim();
+      // Contact : celui du tableau, sinon celui écrit dans l'offre (ajouté au tableau).
+      const found = letter.contact || {};
+      let contactName = String(r[COL.CONTACT]).trim();
+      if (!contactName && found.nom) {
+        contactName = contactLabel(found);
+        sheet.getRange(x.line, COL.CONTACT + 1).setValue(contactName);
+      }
+      let contact = String(r[COL.CONTACT_MAIL]).trim();
+      if (!contact && found.email) {
+        contact = found.email;
+        sheet.getRange(x.line, COL.CONTACT_MAIL + 1).setValue(contact);
+      }
       const to = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(contact) ? contact : '';
       const address = addressFor(offer.location);
       const header = letterHeader(address);
-      const body = header ? `${header}\n\n${letter.lettre}` : letter.lettre;
+      // « À l'attention de » : la lettre va à une personne précise, sans deviner Madame ou Monsieur.
+      const attention = contactName ? `À l’attention de ${contactName.replace(/\s*\((.+)\)$/, ', $1')}` : '';
+      const body = [header, attention, letter.lettre].filter(Boolean).join('\n\n');
       // Réécriture demandée d'un brouillon déjà créé : on le met à jour au lieu d'en créer un second.
       if (options.updateDraft) options.updateDraft.update(to, letter.objet, body);
       else GmailApp.createDraft(to, letter.objet, body);
@@ -441,17 +478,63 @@ const OfferMatchService = (() => {
     return { letters };
   };
 
-  /** Passage complet : analyser les nouvelles offres, puis préparer les lettres validées. */
+  /**
+   * Fiches de préparation des candidatures au statut « Entretien » (une par candidature, gardée en mémoire).
+   * Questions probables, points à mettre en avant, points faibles à préparer, d'après l'offre lue en entier et le CV.
+   * @returns {{prepared: number}|null}
+   */
+  const prepareInterviews = () => {
+    const sheet = T().open();
+    if (!sheet) return null;
+    const { COL, STATUS } = T();
+    const rows = readRows(sheet).filter((x) => String(x.r[COL.STATUS]).trim() === STATUS.INTERVIEW);
+    const memory = readJson(INTERVIEW_KEY, {});
+    const keys = new Set(rows.map((x) => interviewKey(x.r)));
+    Object.keys(memory).forEach((k) => {
+      if (!keys.has(k)) delete memory[k]; // entretien passé (statut changé) : fiche oubliée
+    });
+    let prepared = 0;
+    for (const x of rows) {
+      const key = interviewKey(x.r);
+      if (memory[key] || prepared >= INTERVIEWS_PER_RUN) continue;
+      const page = offerPage(x.r);
+      const prep = GeminiService.prepareInterview(profileText(), {
+        title: String(x.r[COL.JOB]).trim(),
+        company: String(x.r[COL.COMPANY]).replace('(à préciser)', '').trim(),
+        text: page.text || `${String(x.r[COL.DETAIL]).trim()} ${String(x.r[COL.ANALYSIS]).trim()}`.trim()
+      });
+      if (!prep) continue;
+      memory[key] = Object.assign(prep, { at: Date.now(), reading: page.reading });
+      prepared++;
+      console.log(`Fiche entretien préparée : ${String(x.r[COL.COMPANY]).trim()} — ${String(x.r[COL.JOB]).trim()}.`);
+    }
+    writeJson(INTERVIEW_KEY, memory);
+    if (prepared > 0) T().saveView(sheet);
+    return { prepared };
+  };
+
+  /** Fiche entretien gardée pour une ligne du tableau (lue par le briefing), ou null. */
+  const interviewPrepFor = (row) => readJson(INTERVIEW_KEY, {})[interviewKey(row)] || null;
+
+  /** Passage complet : analyser les nouvelles offres, préparer les lettres validées et les entretiens. */
   const run = () => {
     const proposed = propose();
     const letters = prepareLetters();
-    return { proposed, letters };
+    let interviews = null;
+    try {
+      interviews = prepareInterviews();
+    } catch (error) {
+      console.warn(`Fiches entretien : ${error.message}`);
+    }
+    return { proposed, letters, interviews };
   };
 
   return {
     remember,
     propose,
     prepareLetters,
+    prepareInterviews,
+    interviewPrepFor,
     run,
     // exposés pour les tests locaux
     _zoneOf: zoneOf,
