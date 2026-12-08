@@ -529,6 +529,8 @@ const BriefingService = (() => {
       greeting: Utils.getTemporalGreeting(now, recipientName),
       signoff: Utils.getTemporalSignoff(now),
       recipientEmail,
+      // Lien du mode d'emploi (propriété privée GUIDE_URL, jamais dans le code).
+      guideUrl: String(PropertiesService.getScriptProperties().getProperty('GUIDE_URL') || '').trim(),
       stats,
       urgentItems,
       urgentFiles,
@@ -985,6 +987,7 @@ const BriefingService = (() => {
     }
 
     lines.push(data.signoff, `Mon Briefing Quotidien • ${data.recipientEmail}`);
+    if (data.guideUrl) lines.push(`Mode d’emploi de ton assistant : ${data.guideUrl}`);
     return lines.join('\n');
   };
 

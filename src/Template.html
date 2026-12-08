@@ -785,6 +785,12 @@
       Mon Briefing Quotidien &bull; <?= data.recipientEmail ?>
     </div>
 
+    <? if (data.guideUrl) { ?>
+    <div style="font-size: 12px; color: #6B7280; margin-top: 6px;">
+      Une question sur ton assistant ? <a href="<?= data.guideUrl ?>" style="color: #2563EB;">Ouvrir le mode d’emploi</a>
+    </div>
+    <? } ?>
+
   </div>
 </body>
 </html>

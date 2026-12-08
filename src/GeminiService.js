@@ -1234,7 +1234,15 @@ const GeminiService = (() => {
       '',
       `POINTS FORTS À METTRE EN AVANT : ${offer.atouts || 'à déduire du profil'}`,
       `TEXTE DE L'OFFRE : ${offer.text || '(non disponible, base-toi sur l\'intitulé)'}`,
-      `SIGNATURE : ${offer.signature}`
+      `SIGNATURE : ${offer.signature}`,
+      ...(Array.isArray(offer.styleExamples) && offer.styleExamples.length > 0
+        ? [
+            '',
+            'LETTRES RELUES ET CORRIGÉES PAR LE CANDIDAT LUI-MÊME (ses versions finales) :',
+            'Imite leur style : ton, longueur, tournures, façon de commencer et de finir. Ne recopie jamais leurs faits, leur entreprise ni leur poste.',
+            ...offer.styleExamples.map((e, i) => `--- Exemple ${i + 1} ---\n${e}`)
+          ]
+        : [])
     ].join('\n');
     const parsed = parseJson(generate({
       purpose: 'lettre de motivation',
@@ -1255,6 +1263,43 @@ const GeminiService = (() => {
     return {
       objet: Utils.sanitizeText(parsed.objet || `Candidature — ${offer.title}`),
       lettre: layoutLetter(sanitizeMultiline(parsed.lettre)),
+      contact: cleanContact(parsed)
+    };
+  };
+
+  /**
+   * Faits manquants d'une offre déjà proposée (entreprise, ville, contact), lus dans le texte de sa fiche.
+   * N'invente rien : un champ absent du texte reste vide.
+   * @param {{title: string, text: string}} offer
+   * @returns {{entreprise: string, ville: string, contact: {nom: string, fonction: string, email: string}}|null}
+   */
+  const extractOfferFacts = (offer) => {
+    const prompt = [
+      `Voici le texte d'une offre d'emploi (« ${offer.title} »). Relève seulement ce qui est écrit dedans.`,
+      '- "entreprise" : le nom de l\'employeur qui recrute. Si l\'offre passe par une agence de recrutement et ne nomme pas le client, donne le nom de l\'agence suivi de « (agence) ». Vide si rien n\'est écrit.',
+      '- "ville" : la ville du poste (ex. « Lausanne »), sinon vide.',
+      CONTACT_RULES,
+      '',
+      `TEXTE DE L'OFFRE : ${String(offer.text || '').slice(0, 8000)}`
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'compléter une offre',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 512,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: { entreprise: { type: 'STRING' }, ville: { type: 'STRING' }, ...CONTACT_SCHEMA },
+          propertyOrdering: ['entreprise', 'ville', 'contactNom', 'contactFonction', 'contactEmail']
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!parsed) return null;
+    return {
+      entreprise: Utils.sanitizeText(parsed.entreprise || '').slice(0, 80),
+      ville: Utils.sanitizeText(parsed.ville || '').slice(0, 60),
       contact: cleanContact(parsed)
     };
   };
@@ -1415,6 +1460,7 @@ const GeminiService = (() => {
     writeHistoryCard,
     scoreJobOffers,
     writeCoverLetter,
+    extractOfferFacts,
     prepareInterview,
     summarizePromos,
     proposeFileName,

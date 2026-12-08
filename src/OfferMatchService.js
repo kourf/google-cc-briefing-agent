@@ -179,10 +179,26 @@ const OfferMatchService = (() => {
     return { text: body.slice(0, MAX_TEXT), reading: READING.partial, company: '', city: '' };
   };
 
-  /** Lit les pages des offres en parallèle (25 s maximum). */
+  /** Phrases des sites quand une offre est fermée ou retirée (LinkedIn, jobup, Indeed, sites d'entreprise). */
+  const CLOSED = /no longer accepting applications|n['’]accepte plus (?:de )?candidatures|ne re[çc]oit plus de candidatures|this job (?:is no longer available|has expired)|job (?:has )?expired|(?:cette )?(?:offre|annonce) (?:n['’]est plus (?:disponible|en ligne|active)|a (?:été|ete) (?:retirée|supprimée|pourvue)|a expiré)|cette (?:offre|annonce) est expirée|le poste (?:a été|est) pourvu|position has been filled|stelle (?:ist )?(?:nicht mehr verfügbar|bereits besetzt)|inserat (?:ist )?nicht mehr/i;
+
+  /** Vrai si la page dit que l'offre est fermée (texte visible seulement, sans scripts). */
+  const isClosedPage = (html) =>
+    !!html && CLOSED.test(clean(String(html).replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ')).slice(0, 20000));
+
+  /** Code HTTP d'une réponse (0 si le site n'a pas répondu). */
+  const codeOf = (response) => {
+    try {
+      return response ? response.getResponseCode() : 0;
+    } catch {
+      return 0;
+    }
+  };
+
+  /** Lit les pages des offres en parallèle (25 s maximum). Chaque page a aussi `code` (HTTP) et `closed`. */
   const fetchPages = (offers) => {
     const withUrl = offers.map((o, i) => ({ o, i })).filter((x) => /^https?:\/\//.test(x.o.url || ''));
-    const pages = offers.map(() => ({ text: '', reading: READING.none, company: '', city: '' }));
+    const pages = offers.map(() => ({ text: '', reading: READING.none, company: '', city: '', code: 0, closed: false }));
     if (withUrl.length === 0) return pages;
     const responses = Utils.fetchUrlsSafely(
       withUrl.map((x) => ({
@@ -193,7 +209,8 @@ const OfferMatchService = (() => {
       { budgetMs: 25000, reserveMs: 60000 }
     );
     withUrl.forEach((x, k) => {
-      pages[x.i] = pageInfo(Utils.okText(responses[k]));
+      const html = Utils.okText(responses[k]);
+      pages[x.i] = Object.assign(pageInfo(html), { code: codeOf(responses[k]), closed: isClosedPage(html) });
     });
     return pages;
   };
@@ -285,6 +302,285 @@ const OfferMatchService = (() => {
     return data.map((r, i) => ({ r, line: i + 2 })).filter((x) => String(x.r[COL.COMPANY]).trim() || String(x.r[COL.JOB]).trim());
   };
 
+  // ---------------------------------------------------------------------------
+  // Alerte immédiate des meilleures offres (demande de l'utilisateur du 08/12/2026)
+  // ---------------------------------------------------------------------------
+
+  /** Note à partir de laquelle une offre proposée déclenche un mail tout de suite. */
+  const ALERT_SCORE = 8;
+  const ALERTS_PER_RUN = 3;
+
+  /**
+   * Mail court à l'utilisateur SEUL (son adresse du briefing), pour les offres notées 8/10 ou plus.
+   * @param {Array<{out: Array, verdict: string, reading: string}>} hot
+   * @returns {number} nombre d'offres signalées
+   */
+  const sendHotAlert = (hot) => {
+    const list = (hot || []).slice(0, ALERTS_PER_RUN);
+    if (list.length === 0) return 0;
+    const { COL } = T();
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const sheetUrl = T().url();
+    const first = list[0].out;
+    const subject = list.length === 1
+      ? `Offre à saisir : ${first[COL.SCORE]}/10 — ${first[COL.JOB]} — ${first[COL.COMPANY]}`
+      : `Offre à saisir : ${list.length} offres notées ${ALERT_SCORE}/10 ou plus`;
+    const text = list.map((h) => {
+      const r = h.out;
+      return [
+        `${r[COL.SCORE]}/10 — ${r[COL.JOB]} — ${r[COL.COMPANY]} (${r[COL.CITY]})`,
+        `Pourquoi : ${h.verdict}`,
+        h.reading,
+        `Offre : ${r[COL.LINK]}`,
+        `Pour postuler : dans ton tableau, ligne n°${r[COL.NUM]}, écris « Go » dans la colonne Statut. Je prépare la lettre dans tes brouillons Gmail.`
+      ].join('\n');
+    }).join('\n\n');
+    const blocks = list.map((h) => {
+      const r = h.out;
+      return '<div style="border:1px solid #D1FAE5;background:#ECFDF5;border-radius:10px;padding:12px 14px;margin:0 0 12px;">' +
+        `<div style="font-size:15px;font-weight:700;color:#065F46;">${esc(r[COL.SCORE])}/10 — ${esc(r[COL.JOB])}</div>` +
+        `<div style="font-size:13px;color:#374151;margin:2px 0 6px;">${esc(r[COL.COMPANY])} · ${esc(r[COL.CITY])}</div>` +
+        `<div style="font-size:13px;line-height:1.55;color:#1F2937;">${esc(h.verdict)}</div>` +
+        `<div style="font-size:12px;color:${/complète/.test(h.reading) ? '#6B7280' : '#B45309'};margin-top:6px;">${esc(h.reading)}</div>` +
+        `<div style="font-size:13px;margin-top:8px;"><a href="${esc(r[COL.LINK])}">Voir l'offre</a>` +
+        `${sheetUrl ? ` · <a href="${esc(sheetUrl)}">Ouvrir mon tableau (ligne n°${esc(r[COL.NUM])})</a>` : ''}</div></div>`;
+    }).join('');
+    GmailApp.sendEmail(Config.getRecipientEmail(), subject, `OFFRE À SAISIR\n\n${text}\n\nCe mail part seulement pour les offres notées ${ALERT_SCORE}/10 ou plus.`, {
+      htmlBody: '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:16px;">' +
+        `<div style="font-size:18px;font-weight:700;color:#111827;margin-bottom:4px;">Offre à saisir</div>` +
+        `<div style="font-size:13px;color:#6B7280;margin-bottom:14px;">Notée ${ALERT_SCORE}/10 ou plus pour ton profil. Pour postuler : écris « Go » dans la colonne Statut de ton tableau, je prépare la lettre.</div>` +
+        `${blocks}<div style="font-size:11.5px;color:#6B7280;">Ce mail part seulement pour les meilleures offres. Les autres restent dans ton briefing du matin.</div></div>`,
+      name: 'Mon Briefing Quotidien'
+    });
+    console.log(`Alerte envoyée (à vous seul) : ${list.length} offre(s) notée(s) ${ALERT_SCORE}/10 ou plus.`);
+    return list.length;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Surveillance des offres proposées (demande de l'utilisateur du 08/12/2026)
+  // ---------------------------------------------------------------------------
+
+  const CHECK_KEY = 'OFFER_CHECKS';
+  const CHECKS_PER_RUN = 6;
+  const FACTS_PER_RUN = 3;
+  const GONE_NOTE = 'offre retirée du site';
+
+  /** La page dit-elle que l'offre a disparu ? Jamais sur une erreur passagère (429, 5xx, pas de réponse). */
+  const isGone = (page) => page.code === 404 || page.code === 410 || (page.code === 200 && page.closed);
+
+  /**
+   * Une fois par jour, pour chaque offre « Proposée », « Go » ou « Lettre prête » :
+   * 1. relit la page : si l'offre a disparu (vu deux fois de suite, à 2 heures d'écart), statut « Expirée »
+   *    avec la note « offre retirée du site » ;
+   * 2. complète ce qui manque (entreprise, ville, contact, ligne « Lecture de la fiche ») avec la fiche lue.
+   * Ne supprime rien.
+   * @returns {{checked: number, expired: number, completed: number}|null}
+   */
+  const checkProposals = () => {
+    const sheet = T().open();
+    if (!sheet) return null;
+    const { COL, STATUS } = T();
+    const watched = [STATUS.PROPOSED, STATUS.GO, STATUS.LETTER];
+    const linkOf = (r) => String(r[COL.LINK]).trim();
+    const rows = readRows(sheet).filter((x) => watched.indexOf(String(x.r[COL.STATUS]).trim()) >= 0 && /^https?:\/\//.test(linkOf(x.r)));
+    const memo = readJson(CHECK_KEY, {});
+    const keyOf = (r) => hash(linkOf(r));
+    const keys = new Set(rows.map((x) => keyOf(x.r)));
+    Object.keys(memo).forEach((k) => {
+      if (!keys.has(k)) delete memo[k];
+    });
+    const day = Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd');
+    const strikes = (x) => (memo[keyOf(x.r)] || {}).strikes || 0;
+    const due = rows
+      .filter((x) => strikes(x) > 0 || (memo[keyOf(x.r)] || {}).day !== day)
+      .sort((a, b) => strikes(b) - strikes(a))
+      .slice(0, CHECKS_PER_RUN);
+    if (due.length === 0) return { checked: 0, expired: 0, completed: 0 };
+
+    const pages = fetchPages(due.map((x) => ({ url: linkOf(x.r) })));
+    const unknownCo = (c) => !String(c || '').trim() || T().UNKNOWN_COMPANY.test(String(c));
+    const vagueCity = (c) => !String(c || '').trim() || /à vérifier|a verifier/i.test(String(c));
+    let expired = 0;
+    let completed = 0;
+    let factsCalls = 0;
+    let extraReads = 0;
+    due.forEach((x, i) => {
+      const r = x.r;
+      const key = keyOf(r);
+      const m = memo[key] || {};
+      const page = pages[i];
+      m.day = day;
+      if (isGone(page)) {
+        m.strikes = (m.strikes || 0) + 1;
+        if (m.strikes >= 2) {
+          const notes = String(r[COL.NOTES]).trim();
+          sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.EXPIRED);
+          sheet.getRange(x.line, COL.NEXT + 1).setValue('');
+          sheet.getRange(x.line, COL.NOTES + 1).setValue(`${notes ? `${notes} ` : ''}Expirée le ${today()} : ${GONE_NOTE}.`);
+          delete memo[key];
+          expired++;
+          console.log(`Offre expirée (${GONE_NOTE}) : n°${r[COL.NUM]} ${String(r[COL.JOB]).trim()}.`);
+          return;
+        }
+        memo[key] = m;
+        console.log(`Offre peut-être retirée (code ${page.code}) : n°${r[COL.NUM]}, nouvelle vérification au prochain passage.`);
+        return;
+      }
+      if (page.code === 200) m.strikes = 0;
+      memo[key] = m;
+
+      // Ce qui manque encore sur la ligne.
+      const needCompany = unknownCo(r[COL.COMPANY]);
+      const needCity = vagueCity(r[COL.CITY]);
+      const needReading = !/Lecture de la fiche/.test(String(r[COL.ANALYSIS]));
+      const needContact = !String(r[COL.CONTACT]).trim() && !m.facts;
+      if (!needCompany && !needCity && !needReading && !needContact) return;
+      if (page.code !== 200 && page.reading === READING.none && !needReading) return; // site muet aujourd'hui : on réessaiera demain
+      // Fiche incomplète : on essaie aussi les autres sites cités dans les notes (2 lignes par passage, pour le temps).
+      const best = page.reading === READING.complete || extraReads >= 2 ? Object.assign({ url: linkOf(r) }, page) : (extraReads++, offerPage(r));
+      const updates = {};
+      let company = best.company;
+      let city = best.city;
+      let contact = null;
+      if (best.text && !m.facts && (needContact || (needCompany && !company) || (needCity && !city)) && factsCalls < FACTS_PER_RUN) {
+        factsCalls++;
+        const facts = GeminiService.extractOfferFacts({ title: String(r[COL.JOB]).trim(), text: best.text });
+        if (facts) {
+          m.facts = true;
+          company = company || facts.entreprise;
+          city = city || facts.ville;
+          contact = facts.contact;
+        }
+      }
+      if (needCompany && company && !unknownCo(company)) updates[COL.COMPANY] = company;
+      if (needCity && city) updates[COL.CITY] = city;
+      if (contact && contact.nom && !String(r[COL.CONTACT]).trim()) updates[COL.CONTACT] = contactLabel(contact);
+      if (contact && contact.email && !String(r[COL.CONTACT_MAIL]).trim()) updates[COL.CONTACT_MAIL] = contact.email;
+      if (needReading && (best.reading !== READING.none || page.code === 200)) {
+        const analysis = String(r[COL.ANALYSIS]).trim();
+        updates[COL.ANALYSIS] = `${analysis ? `${analysis} | ` : ''}${readingLine(best, best.url || linkOf(r))}`;
+      }
+      const cols = Object.keys(updates);
+      if (cols.length === 0) return;
+      cols.forEach((c) => sheet.getRange(x.line, Number(c) + 1).setValue(updates[c]));
+      completed++;
+      console.log(`Offre complétée n°${r[COL.NUM]} : ${cols.map((c) => T().HEADERS[c]).join(', ')}.`);
+    });
+    writeJson(CHECK_KEY, memo);
+    if (expired > 0 || completed > 0) T().saveView(sheet);
+    console.log(`Surveillance des offres : ${due.length} vérifiée(s), ${expired} expirée(s), ${completed} complétée(s).`);
+    return { checked: due.length, expired, completed };
+  };
+
+  // ---------------------------------------------------------------------------
+  // Lettres qui apprennent des corrections (demande de l'utilisateur du 08/12/2026)
+  // ---------------------------------------------------------------------------
+
+  const DRAFTS_KEY = 'LETTER_DRAFTS'; // { draftId: { objet, orig, at } }
+  const SNAP_PREFIX = 'LETTER_SNAP_'; // dernière version modifiée d'un brouillon (une propriété par brouillon)
+  const STYLE_KEY = 'LETTER_STYLE'; // 2 dernières lettres finales de l'utilisateur
+  const STYLE_MAX = 2;
+  const STYLE_CHARS = 2500;
+  const DRAFT_MAX_DAYS = 30;
+
+  const squash = (text) => String(text || '').replace(/\s+/g, ' ').trim();
+
+  /** Le corps de la lettre seul (sans l'en-tête d'adresse ni la citation d'une réponse). */
+  const letterPart = (text) => {
+    const t = String(text || '').replace(/\r/g, '');
+    const start = t.search(/^(?:Madame|Monsieur|Bonjour|Cher|Chère|Dear|Sehr)\b/m);
+    const body = (start >= 0 ? t.slice(start) : t).split(/\n(?:-- ?\n|Le .{5,80} a écrit ?:|On .{5,80} wrote:)/)[0];
+    return body.trim().slice(0, STYLE_CHARS);
+  };
+
+  /** Retient un brouillon de lettre créé par l'assistant, pour voir plus tard si l'utilisateur l'a corrigé. */
+  const trackDraft = (draft, objet, body) => {
+    try {
+      const memo = readJson(DRAFTS_KEY, {});
+      memo[draft.getId()] = { objet, orig: hash(squash(letterPart(body))), at: Date.now() };
+      writeJson(DRAFTS_KEY, memo);
+    } catch (error) {
+      console.warn(`Brouillon non suivi : ${error.message}`);
+    }
+  };
+
+  /** Lettres finales gardées comme modèles de style (les plus récentes en dernier). */
+  const styleExamples = () => readJson(STYLE_KEY, []).map((e) => e.text).filter(Boolean);
+
+  /**
+   * Compare chaque brouillon suivi à la version d'origine :
+   * - brouillon encore là et modifié : on garde sa dernière version ;
+   * - brouillon parti (envoyé ou supprimé) : la version envoyée (dossier « Envoyés »), sinon la dernière
+   *   version modifiée, devient un modèle de style si elle diffère de la lettre écrite par l'assistant.
+   * Adopte aussi les lettres « Lettre prête » plus anciennes que ce suivi (ex. n°25).
+   * @returns {{tracked: number, learned: number}}
+   */
+  const learnFromLetters = () => {
+    const memo = readJson(DRAFTS_KEY, {});
+    const p = props();
+    const drafts = GmailApp.getDrafts();
+    const byId = {};
+    drafts.forEach((d) => (byId[d.getId()] = d));
+
+    // Adoption des brouillons de lettres déjà prêts avant ce suivi (objet noté dans « Prochaine étape »).
+    try {
+      const sheet = T().open();
+      if (sheet) {
+        const { COL, STATUS } = T();
+        const tracked = new Set(Object.keys(memo));
+        readRows(sheet).filter((x) => String(x.r[COL.STATUS]).trim() === STATUS.LETTER).forEach((x) => {
+          const m = String(x.r[COL.NEXT]).match(/Brouillons \(« (.+?) »\)/);
+          if (!m) return;
+          const d = drafts.find((dr) => !tracked.has(dr.getId()) && dr.getMessage().getSubject() === m[1]);
+          if (!d) return;
+          memo[d.getId()] = { objet: m[1], orig: hash(squash(letterPart(d.getMessage().getPlainBody()))), at: Date.now() };
+          tracked.add(d.getId());
+          console.log(`Lettre suivie (pour apprendre de vos corrections) : « ${m[1]} ».`);
+        });
+      }
+    } catch (error) {
+      console.warn(`Adoption des lettres existantes impossible : ${error.message}`);
+    }
+
+    const style = readJson(STYLE_KEY, []);
+    let learned = 0;
+    Object.keys(memo).forEach((id) => {
+      const entry = memo[id];
+      const snapKey = `${SNAP_PREFIX}${hash(id)}`;
+      const draft = byId[id];
+      if (draft) {
+        const now = letterPart(draft.getMessage().getPlainBody());
+        if (hash(squash(now)) !== entry.orig) p.setProperty(snapKey, now);
+        if (Date.now() - entry.at > DRAFT_MAX_DAYS * DAY_MS) {
+          delete memo[id];
+          p.deleteProperty(snapKey);
+        }
+        return;
+      }
+      // Brouillon parti : version envoyée, sinon dernière version modifiée.
+      let final = '';
+      try {
+        const subject = String(entry.objet || '').replace(/"/g, '');
+        const threads = subject ? GmailApp.search(`in:sent subject:"${subject}" newer_than:${DRAFT_MAX_DAYS + 5}d`, 0, 3) : [];
+        const sent = threads.map((t) => t.getMessages().pop()).filter(Boolean).sort((a, b) => b.getDate() - a.getDate())[0];
+        if (sent) final = letterPart(sent.getPlainBody());
+      } catch (error) {
+        console.warn(`Lettre envoyée introuvable : ${error.message}`);
+      }
+      if (!final) final = String(p.getProperty(snapKey) || '');
+      if (final && hash(squash(final)) !== entry.orig && squash(final).length > 300) {
+        style.push({ at: Date.now(), objet: entry.objet, text: final });
+        learned++;
+        console.log(`Lettre apprise (votre version de « ${entry.objet} ») : elle servira de modèle de style.`);
+      }
+      delete memo[id];
+      p.deleteProperty(snapKey);
+    });
+    writeJson(DRAFTS_KEY, memo);
+    if (learned > 0) writeJson(STYLE_KEY, style.slice(-STYLE_MAX));
+    return { tracked: Object.keys(memo).length, learned };
+  };
+
   /**
    * Analyse les offres en attente et ajoute les meilleures au tableau (statut « Proposée »).
    * @returns {{scored: number, added: number, postponed?: number}|null}
@@ -346,6 +642,7 @@ const OfferMatchService = (() => {
 
     let nextNum = rows.reduce((m, x) => Math.max(m, Number(x.r[COL.NUM]) || 0), 0) + 1;
     const toAppend = [];
+    const hot = []; // offres notées ALERT_SCORE ou plus : alerte immédiate
     analyses.forEach((a) => {
       const o = toScore[a.index - 1];
       if (!o) return;
@@ -390,6 +687,7 @@ const OfferMatchService = (() => {
         readingLine(page, o.url)
       ].join(' | ');
       toAppend.push(out);
+      if (a.note >= ALERT_SCORE) hot.push({ out, verdict: a.verdict, reading: readingLine(page, o.url) });
     });
 
     if (toAppend.length > 0) {
@@ -404,8 +702,14 @@ const OfferMatchService = (() => {
     }
     done(finished);
     T().saveView(sheet);
+    let alerted = 0;
+    try {
+      alerted = sendHotAlert(hot);
+    } catch (error) {
+      console.warn(`Alerte des meilleures offres non envoyée : ${error.message}`);
+    }
     console.log(`Offres proposées : ${analyses.length} offre(s) notée(s), ${toAppend.length} ajoutée(s) au tableau (note de ${MIN_SCORE}/10 ou plus).`);
-    return { scored: analyses.length, added: toAppend.length };
+    return { scored: analyses.length, added: toAppend.length, alerted };
   };
 
   /**
@@ -437,7 +741,8 @@ const OfferMatchService = (() => {
       const letter = GeminiService.writeCoverLetter(profileText(), Object.assign({}, offer, {
         text,
         atouts: String(r[COL.ANALYSIS]).split('|')[0].replace(/^Atouts\s*:\s*/i, '').trim(),
-        signature: signature()
+        signature: signature(),
+        styleExamples: styleExamples()
       }));
       if (!letter) {
         console.warn(`Lettre non préparée (IA indisponible) : ${offer.title} — nouvel essai au prochain passage.`);
@@ -462,8 +767,8 @@ const OfferMatchService = (() => {
       const attention = contactName ? `À l’attention de ${contactName.replace(/\s*\((.+)\)$/, ', $1')}` : '';
       const body = [header, attention, letter.lettre].filter(Boolean).join('\n\n');
       // Réécriture demandée d'un brouillon déjà créé : on le met à jour au lieu d'en créer un second.
-      if (options.updateDraft) options.updateDraft.update(to, letter.objet, body);
-      else GmailApp.createDraft(to, letter.objet, body);
+      const draft = options.updateDraft ? options.updateDraft.update(to, letter.objet, body) : GmailApp.createDraft(to, letter.objet, body);
+      trackDraft(draft, letter.objet, body); // pour apprendre de vos corrections
       sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.LETTER);
       sheet.getRange(x.line, COL.NEXT + 1).setValue(
         `Relire la lettre dans Gmail > Brouillons (« ${letter.objet} »), joindre votre CV avec l’adresse de ${address.label}, envoyer${to ? '' : ' (ou la coller sur le site de l’offre)'}. Puis mettre « Postulé » si le statut ne change pas seul.` +
@@ -519,6 +824,13 @@ const OfferMatchService = (() => {
   /** Passage complet : analyser les nouvelles offres, préparer les lettres validées et les entretiens. */
   const run = () => {
     const proposed = propose();
+    // Avant les nouvelles lettres : retenir vos corrections des lettres précédentes.
+    let learning = null;
+    try {
+      learning = learnFromLetters();
+    } catch (error) {
+      console.warn(`Apprentissage des lettres : ${error.message}`);
+    }
     const letters = prepareLetters();
     let interviews = null;
     try {
@@ -526,12 +838,20 @@ const OfferMatchService = (() => {
     } catch (error) {
       console.warn(`Fiches entretien : ${error.message}`);
     }
-    return { proposed, letters, interviews };
+    let checks = null;
+    try {
+      checks = checkProposals();
+    } catch (error) {
+      console.warn(`Surveillance des offres : ${error.message}`);
+    }
+    return { proposed, learning, letters, interviews, checks };
   };
 
   return {
     remember,
     propose,
+    checkProposals,
+    learnFromLetters,
     prepareLetters,
     prepareInterviews,
     interviewPrepFor,
@@ -543,6 +863,10 @@ const OfferMatchService = (() => {
     _pageInfo: pageInfo,
     _readableUrl: readableUrl,
     _readingLine: readingLine,
-    _fetchPages: fetchPages
+    _fetchPages: fetchPages,
+    _isClosedPage: isClosedPage,
+    _isGone: isGone,
+    _letterPart: letterPart,
+    _sendHotAlert: sendHotAlert
   };
 })();

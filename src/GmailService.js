@@ -187,7 +187,7 @@ const GmailService = (() => {
   const INSTRUCTION_MAX = 15;
 
   /** Mails produits par l'assistant lui-même : jamais résumés comme des e-mails reçus. */
-  const OWN_REPORT_SUBJECT = /agenda quotidien|Mon Briefing Quotidien|Mon Débriefing du soir|^\s*Rappel\s*:\s*échéance|^\s*\[Diagnostic\]/i;
+  const OWN_REPORT_SUBJECT = /agenda quotidien|Mon Briefing Quotidien|Mon Débriefing du soir|^\s*Rappel\s*:\s*échéance|^\s*\[Diagnostic\]|^\s*Offre à saisir\s*:/i;
 
   /**
    * Consignes actives : e-mails « Consigne : … » envoyés depuis l'un des comptes de l'utilisateur,

@@ -910,6 +910,7 @@ const CandidaturesSheetService = (() => {
     /** Outils partagés avec OfferMatchService (offres proposées, lettres). */
     sheetTools: Object.freeze({
       open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),
+      url: sheetUrl,
       HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify, UNKNOWN_COMPANY
     }),
     // exposés pour les tests locaux
