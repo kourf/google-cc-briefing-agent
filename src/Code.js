@@ -537,3 +537,11 @@ function diagnostiquerBriefing() {
   console.log('=== Fin du diagnostic ===');
   return report.map((r) => r.line).join('\n');
 }
+
+/**
+ * Écrit (ou réécrit) l'onglet « Comment ça marche » du tableau des candidatures : la légende
+ * des statuts, des couleurs et des colonnes. Ne touche à aucun autre onglet.
+ */
+function ecrireLegendeTableau() {
+  console.log(CandidaturesGuideService.write());
+}

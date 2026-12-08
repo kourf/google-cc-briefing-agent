@@ -419,6 +419,11 @@ const CandidaturesSheetService = (() => {
       return null;
     }
     ensureColumns(sheet);
+    try {
+      CandidaturesGuideService.ensure(); // onglet « Comment ça marche » réécrit quand la légende change
+    } catch (error) {
+      console.warn(`Légende du tableau : ${error.message}`);
+    }
     let memory = {};
     try {
       memory = JSON.parse(PropertiesService.getScriptProperties().getProperty('JOB_APPLICATIONS') || '{}');
