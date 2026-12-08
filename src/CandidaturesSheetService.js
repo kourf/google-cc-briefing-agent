@@ -435,12 +435,17 @@ const CandidaturesSheetService = (() => {
     for (const app of apps) {
       const status = app.relancedAt && app.status === 'envoyee' ? STATUS.RELANCED : FROM_MAIL_STATUS[app.status] || STATUS.SENT;
       const byMail = rows.find((x) => String(x.r[COL.MAIL]).includes(app.id));
-      const byName = byMail || rows.find((x) => {
+      const candidates = byMail ? [] : rows.filter((x) => {
         if (String(x.r[COL.MAIL]).trim()) return false;
         if (!sameCompany(x.r[COL.COMPANY], app.company) && !sameCompany(x.r[COL.CONTACT_MAIL], app.to || app.from) && !sameJobTitle(x.r[COL.JOB], app.job)) return false;
         const d = toDate(x.r[COL.DATE]);
         return !d || Math.abs(d.getTime() - app.sentAt) <= 21 * DAY_MS;
       });
+      // Plusieurs candidatures chez la même entreprise : d'abord le même poste, puis la lettre préparée par l'assistant.
+      const byName = byMail ||
+        candidates.find((x) => sameJobTitle(x.r[COL.JOB], app.job)) ||
+        candidates.find((x) => [STATUS.GO, STATUS.LETTER].indexOf(String(x.r[COL.STATUS]).trim()) >= 0) ||
+        candidates[0];
       if (byName) {
         const current = String(byName.r[COL.STATUS] || '').trim();
         const changes = [];
@@ -635,7 +640,14 @@ const CandidaturesSheetService = (() => {
     // Offres proposées par l'assistant (à valider avec « Go ») et lettres prêtes dans les brouillons.
     const proposals = lines
       .filter((r) => String(r[COL.STATUS]).trim() === STATUS.PROPOSED)
-      .map((r) => ({ label: label(r), city: String(r[COL.CITY]).trim(), score: Number(r[COL.SCORE]) || 0, url: String(r[COL.LINK]).trim() }))
+      .map((r) => {
+        const reading = (String(r[COL.ANALYSIS]).match(/Lecture de la fiche : (complète|partielle|NON lue)/) || [])[1] || '';
+        return {
+          label: label(r), city: String(r[COL.CITY]).trim(), score: Number(r[COL.SCORE]) || 0, url: String(r[COL.LINK]).trim(),
+          // Signalé dans le briefing quand l'analyse ne repose pas sur la fiche entière.
+          warning: reading === 'partielle' ? 'fiche lue en partie' : reading === 'NON lue' ? 'fiche non lue, vérifiez la page' : ''
+        };
+      })
       .sort((a, b) => b.score - a.score);
     view.proposals = proposals.slice(0, 6);
     view.proposalsCount = proposals.length;

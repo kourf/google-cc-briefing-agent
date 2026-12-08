@@ -347,7 +347,7 @@
       <div style="font-size: 13px; font-weight: 700; color: #854D0E; margin: 6px 0 4px 0;">Offres que je vous propose (<?= cs.proposalsCount ?>) — mettez « Go » dans le tableau pour que je prépare la lettre</div>
       <ul style="margin: 0 0 6px 0; padding-left: 18px;">
         <? for (var pi = 0; pi < cs.proposals.length; pi++) { var pr = cs.proposals[pi]; ?>
-        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #854D0E;"><?= String(pr.score).replace('.', ',') ?>/10</strong> &mdash; <? if (pr.url) { ?><a href="<?= pr.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;"><?= pr.label ?></a><? } else { ?><?= pr.label ?><? } ?><? if (pr.city) { ?> <span style="color: #6B7280;">(<?= pr.city ?>)</span><? } ?></li>
+        <li style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong style="color: #854D0E;"><?= String(pr.score).replace('.', ',') ?>/10</strong> &mdash; <? if (pr.url) { ?><a href="<?= pr.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;"><?= pr.label ?></a><? } else { ?><?= pr.label ?><? } ?><? if (pr.city) { ?> <span style="color: #6B7280;">(<?= pr.city ?>)</span><? } ?><? if (pr.warning) { ?> <span style="color: #B45309;">&mdash; <?= pr.warning ?></span><? } ?></li>
         <? } ?>
       </ul>
       <? } ?>

@@ -628,7 +628,7 @@ const BriefingService = (() => {
     out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
     if (cs.proposalsCount > 0) {
       out.push(`Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
-      cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.url ? ` — ${p.url}` : ''}`));
+      cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.warning ? ` — ${p.warning}` : ''}${p.url ? ` — ${p.url}` : ''}`));
     }
     if (cs.letters && cs.letters.length > 0) out.push(`Lettres prêtes dans vos brouillons Gmail : ${cs.letters.join(' ; ')}.`);
     cs.interviews.forEach((l) => out.push(`• Entretien : ${l}`));

@@ -122,37 +122,88 @@ const OfferMatchService = (() => {
     return added;
   };
 
-  /** Texte d'une page d'offre : description officielle (JSON-LD JobPosting) sinon texte de la page. */
-  const pageText = (html) => {
-    if (!html) return '';
+  /** Texte maximal gardé par offre (une fiche complète fait en général 2 000 à 6 000 caractères). */
+  const MAX_TEXT = 12000;
+  const LOGIN_WALL = /s['’]identifier|sign in|se connecter|log in|captcha|access denied|accès refusé|enable javascript|activez javascript/i;
+  const READING = { complete: 'complète', partial: 'partielle', none: 'NON lue' };
+
+  /** Adresse à lire. LinkedIn bloque sa page normale aux robots (erreur 429) : on lit sa fiche publique. */
+  const readableUrl = (url) => {
+    const m = String(url || '').match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(?:[^/?#]*-)?(\d{6,})/i);
+    return m ? `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${m[1]}` : url;
+  };
+
+  const siteOf = (url) => (String(url || '').match(/^https?:\/\/(?:www\.|[a-z]{2}\.)?([^/?#]+)/i) || [])[1] || 'site inconnu';
+  const clean = (text) => Utils.stripMarkup(String(text || '').replace(/<(br|\/p|\/li|\/h\d)\b[^>]*>/gi, '\n')).trim();
+
+  /**
+   * Lit une page d'offre : la fiche officielle (JSON-LD JobPosting ou fiche publique LinkedIn),
+   * sinon le texte de la page.
+   * @returns {{text: string, reading: string, company: string, city: string}}
+   *   reading : « complète » (fiche entière lue), « partielle » (page lue sans fiche structurée, ou fiche trop longue),
+   *   « NON lue » (page bloquée ou vide).
+   */
+  const pageInfo = (html) => {
+    const none = { text: '', reading: READING.none, company: '', city: '' };
+    if (!html) return none;
+    const cut = (text) => ({ text: text.slice(0, MAX_TEXT), reading: text.length > MAX_TEXT ? READING.partial : READING.complete });
     const blocks = html.match(/<script[^>]+application\/ld\+json[^>]*>[\s\S]*?<\/script>/gi) || [];
     for (const block of blocks) {
       try {
         const data = JSON.parse(block.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, ''));
         const list = [].concat(data && data['@graph'] ? data['@graph'] : data);
         const job = list.find((x) => x && /JobPosting/.test(String(x['@type'])));
-        if (job && job.description) return Utils.stripMarkup(job.description).slice(0, 3500);
+        if (job && job.description) {
+          const place = [].concat(job.jobLocation || [])[0];
+          const address = (place && place.address) || {};
+          return Object.assign(cut(clean(job.description)), {
+            company: clean((job.hiringOrganization && job.hiringOrganization.name) || ''),
+            city: clean(address.addressLocality || address.addressRegion || '')
+          });
+        }
       } catch {
         // bloc JSON-LD illisible : on passe au suivant
       }
     }
-    const body = html.replace(/<(script|style|noscript|svg|head)\b[\s\S]*?<\/\1>/gi, ' ');
-    return Utils.stripMarkup(body).slice(0, 3500);
+    // Fiche publique LinkedIn (jobs-guest) : la description complète est dans « show-more-less-html__markup ».
+    const li = html.match(/class="show-more-less-html__markup[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    if (li && clean(li[1]).length > 200) {
+      const pick = (re) => clean((html.match(re) || [])[1] || '');
+      return Object.assign(cut(clean(li[1])), {
+        company: pick(/topcard__org-name-link[^>]*>\s*([^<]+)/i),
+        city: pick(/topcard__flavor--bullet[^>]*>\s*([^<]+)/i).split(',')[0].trim()
+      });
+    }
+    const body = clean(html.replace(/<(script|style|noscript|svg|head|nav|footer|header)\b[\s\S]*?<\/\1>/gi, ' '));
+    if (body.length < 400 || (body.length < 3000 && LOGIN_WALL.test(body))) return none;
+    return { text: body.slice(0, MAX_TEXT), reading: READING.partial, company: '', city: '' };
   };
 
   /** Lit les pages des offres en parallèle (25 s maximum). */
-  const fetchTexts = (offers) => {
+  const fetchPages = (offers) => {
     const withUrl = offers.map((o, i) => ({ o, i })).filter((x) => /^https?:\/\//.test(x.o.url || ''));
-    const texts = offers.map(() => '');
-    if (withUrl.length === 0) return texts;
+    const pages = offers.map(() => ({ text: '', reading: READING.none, company: '', city: '' }));
+    if (withUrl.length === 0) return pages;
     const responses = Utils.fetchUrlsSafely(
-      withUrl.map((x) => ({ url: x.o.url, followRedirects: true, headers: { 'Accept-Language': 'fr-CH,fr;q=0.9,en;q=0.6' } })),
+      withUrl.map((x) => ({
+        url: readableUrl(x.o.url),
+        followRedirects: true,
+        headers: { 'Accept-Language': 'fr-CH,fr;q=0.9,en;q=0.6', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+      })),
       { budgetMs: 25000, reserveMs: 60000 }
     );
     withUrl.forEach((x, k) => {
-      texts[x.i] = pageText(Utils.okText(responses[k]));
+      pages[x.i] = pageInfo(Utils.okText(responses[k]));
     });
-    return texts;
+    return pages;
+  };
+
+  /** Phrase « Lecture de la fiche » écrite dans le tableau : dit si l'analyse repose sur l'offre entière. */
+  const readingLine = (page, url) => {
+    const site = siteOf(url);
+    if (page.reading === READING.complete) return `Lecture de la fiche : complète (${site}, ${page.text.length} caractères)`;
+    if (page.reading === READING.partial) return `Lecture de la fiche : partielle (${site}) — vérifiez sur la page qu’il ne manque rien`;
+    return `Lecture de la fiche : NON lue (${site} bloque la lecture) — analyse faite sur l’extrait du mail, vérifiez la page avant de postuler`;
   };
 
   /** Profil du candidat : texte du CV (propriété CV_TEXT) ou, à défaut, le profil de recherche. */
@@ -242,29 +293,48 @@ const OfferMatchService = (() => {
       return { scored: 0, added: 0 };
     }
 
-    const texts = fetchTexts(fresh);
-    const withText = fresh.map((o, i) => Object.assign({}, o, {
-      text: texts[i] || (o.context ? `(Page de l'offre illisible. Extrait du mail d'alerte : ${o.context})` : '')
+    const allPages = fetchPages(fresh);
+    // Page illisible : un nouvel essai au passage suivant avant d'analyser sur le seul extrait du mail.
+    const retry = fresh.filter((o, i) => allPages[i].reading === READING.none && o.url && !(o.tries >= 1));
+    retry.forEach((o) => {
+      o.tries = (o.tries || 0) + 1;
+    });
+    const toScore = fresh.filter((o) => retry.indexOf(o) < 0);
+    const pages = toScore.map((o) => allPages[fresh.indexOf(o)]);
+    if (retry.length > 0) console.log(`Offres proposées : ${retry.length} page(s) illisible(s), nouvel essai au prochain passage.`);
+    const finished = batch.filter((o) => retry.indexOf(o) < 0);
+    if (toScore.length === 0) {
+      done(finished);
+      return { scored: 0, added: 0, postponed: retry.length };
+    }
+    const withText = toScore.map((o, i) => Object.assign({}, o, {
+      company: o.company || pages[i].company,
+      location: o.location || pages[i].city,
+      text: pages[i].text || (o.context ? `(Page de l'offre illisible. Extrait du mail d'alerte : ${o.context})` : '')
     }));
     const analyses = GeminiService.scoreJobOffers(profileText(), withText);
     if (analyses === null) {
-      console.warn(`Offres proposées : IA indisponible, ${fresh.length} offre(s) gardée(s) pour le prochain passage.`);
-      return { scored: 0, added: 0, postponed: fresh.length };
+      console.warn(`Offres proposées : IA indisponible, ${toScore.length} offre(s) gardée(s) pour le prochain passage.`);
+      return { scored: 0, added: 0, postponed: toScore.length };
     }
 
     let nextNum = rows.reduce((m, x) => Math.max(m, Number(x.r[COL.NUM]) || 0), 0) + 1;
     const toAppend = [];
     analyses.forEach((a) => {
-      const o = fresh[a.index - 1];
+      const o = toScore[a.index - 1];
       if (!o) return;
+      const page = pages[a.index - 1];
+      if (!o.company && page.company) o.company = page.company;
+      if (!o.location && page.city) o.location = page.city;
       // Lieu lu par l'IA quand l'alerte n'en donnait pas : écarte les offres hors des villes visées.
       if (o.zone === 'inconnue') {
-        const place = a.lieu ? zoneOf({ title: '', location: a.lieu }) : null;
-        if (a.lieu && !place) {
-          console.log(`Offre écartée (hors de vos villes : ${a.lieu}) : ${o.title}.`);
+        const lieu = a.lieu || o.location || '';
+        const place = lieu ? zoneOf({ title: '', location: lieu }) : null;
+        if (lieu && !place) {
+          console.log(`Offre écartée (hors de vos villes : ${lieu}) : ${o.title}.`);
           return;
         }
-        o.location = a.lieu || '';
+        o.location = lieu;
         o.zone = place || (/jobup|jobs\.ch|jobscout/i.test(o.url || '') ? 'suisse' : '');
       }
       if (a.note < MIN_SCORE) {
@@ -287,7 +357,8 @@ const OfferMatchService = (() => {
       out[COL.ANALYSIS] = [
         `Atouts : ${a.atouts.join(' ; ') || '—'}`,
         `Manques : ${a.manques.join(' ; ') || 'aucun repéré'}`,
-        `Pièges : ${a.pieges.join(' ; ') || 'aucun repéré'}`
+        `Pièges : ${a.pieges.join(' ; ') || 'aucun repéré'}`,
+        readingLine(page, o.url)
       ].join(' | ');
       toAppend.push(out);
     });
@@ -302,7 +373,7 @@ const OfferMatchService = (() => {
         sheet.getRange(1, 1, first + toAppend.length - 1, HEADERS.length).createFilter();
       }
     }
-    done(batch);
+    done(finished);
     T().saveView(sheet);
     console.log(`Offres proposées : ${analyses.length} offre(s) notée(s), ${toAppend.length} ajoutée(s) au tableau (note de ${MIN_SCORE}/10 ou plus).`);
     return { scored: analyses.length, added: toAppend.length };
@@ -312,7 +383,7 @@ const OfferMatchService = (() => {
    * Lignes « Go » : écrit la lettre de motivation et la range dans les brouillons Gmail.
    * @returns {{letters: number}|null}
    */
-  const prepareLetters = () => {
+  const prepareLetters = (options = {}) => {
     const sheet = T().open();
     if (!sheet) return null;
     T().ensureColumns(sheet);
@@ -327,7 +398,18 @@ const OfferMatchService = (() => {
         location: String(r[COL.CITY]).trim(),
         url: String(r[COL.LINK]).trim()
       };
-      const text = fetchTexts([offer])[0] || String(r[COL.DETAIL]).trim();
+      // Toutes les adresses connues de l'offre (lien + autres sites cités dans les notes) : la première fiche complète sert.
+      const urls = [offer.url, ...(String(r[COL.NOTES]).match(/https?:\/\/[^\s)»]+/g) || [])]
+        .filter((u, k, all) => u && !/google\.com/.test(u) && all.indexOf(u) === k);
+      const found = urls.length > 0 ? fetchPages(urls.map((url) => ({ url }))) : [];
+      const page = found.find((p) => p.reading === READING.complete) || found.find((p) => p.text) ||
+        { text: '', reading: READING.none, company: '', city: '' };
+      console.log(`Lettre — ${readingLine(page, urls[found.indexOf(page)] || offer.url)}`);
+      const text = page.text || String(r[COL.DETAIL]).trim();
+      if (!offer.company && page.company) {
+        offer.company = page.company;
+        sheet.getRange(x.line, COL.COMPANY + 1).setValue(page.company);
+      }
       const letter = GeminiService.writeCoverLetter(profileText(), Object.assign({}, offer, {
         text,
         atouts: String(r[COL.ANALYSIS]).split('|')[0].replace(/^Atouts\s*:\s*/i, '').trim(),
@@ -341,13 +423,17 @@ const OfferMatchService = (() => {
       const to = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(contact) ? contact : '';
       const address = addressFor(offer.location);
       const header = letterHeader(address);
-      GmailApp.createDraft(to, letter.objet, header ? `${header}\n\n${letter.lettre}` : letter.lettre);
+      const body = header ? `${header}\n\n${letter.lettre}` : letter.lettre;
+      // Réécriture demandée d'un brouillon déjà créé : on le met à jour au lieu d'en créer un second.
+      if (options.updateDraft) options.updateDraft.update(to, letter.objet, body);
+      else GmailApp.createDraft(to, letter.objet, body);
       sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.LETTER);
       sheet.getRange(x.line, COL.NEXT + 1).setValue(
-        `Relire la lettre dans Gmail > Brouillons (« ${letter.objet} »), joindre votre CV avec l’adresse de ${address.label}, envoyer${to ? '' : ' (ou la coller sur le site de l’offre)'}. Puis mettre « Postulé » si le statut ne change pas seul.`
+        `Relire la lettre dans Gmail > Brouillons (« ${letter.objet} »), joindre votre CV avec l’adresse de ${address.label}, envoyer${to ? '' : ' (ou la coller sur le site de l’offre)'}. Puis mettre « Postulé » si le statut ne change pas seul.` +
+          (page.reading === READING.complete ? ' (Lettre écrite avec la fiche complète de l’offre.)' : ' Attention : la fiche n’a pas pu être lue en entier, relisez la lettre avec l’offre sous les yeux.')
       );
       const notes = String(r[COL.NOTES]).trim();
-      sheet.getRange(x.line, COL.NOTES + 1).setValue(`${notes ? `${notes} ` : ''}Lettre préparée le ${today()} (brouillon Gmail).`);
+      if (!/Lettre préparée le/.test(notes)) sheet.getRange(x.line, COL.NOTES + 1).setValue(`${notes ? `${notes} ` : ''}Lettre préparée le ${today()} (brouillon Gmail).`);
       letters++;
       console.log(`Lettre de motivation prête dans vos brouillons : ${offer.title} — ${offer.company || 'entreprise à préciser'}.`);
     }
@@ -371,6 +457,9 @@ const OfferMatchService = (() => {
     _zoneOf: zoneOf,
     _addressFor: addressFor,
     _shortUrl: shortUrl,
-    _pageText: pageText
+    _pageInfo: pageInfo,
+    _readableUrl: readableUrl,
+    _readingLine: readingLine,
+    _fetchPages: fetchPages
   };
 })();
