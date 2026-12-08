@@ -60,7 +60,7 @@ const CandidaturesSheetService = (() => {
       .trim();
 
   /** Entreprise pas encore connue : ne doit jamais servir à rapprocher deux candidatures. */
-  const UNKNOWN_COMPANY = /non indiqu|à préciser|a preciser/i;
+  const UNKNOWN_COMPANY = /non indiqu|à préciser|a preciser|anonyme|confidenti/i;
   /** Même intitulé de poste (accents, ponctuation et casse ignorés). */
   const sameJobTitle = (a, b) => {
     const x = simplify(a);
@@ -445,7 +445,12 @@ const CandidaturesSheetService = (() => {
         const current = String(byName.r[COL.STATUS] || '').trim();
         const changes = [];
         if (!String(byName.r[COL.MAIL]).trim()) changes.push([COL.MAIL, app.url]);
-        if ((RANK[status] || 0) > (RANK[current] || 0) && (RANK[current] || 0) < 9) changes.push([COL.STATUS, status]);
+        if ((RANK[status] || 0) > (RANK[current] || 0) && (RANK[current] || 0) < 9) {
+          changes.push([COL.STATUS, status]);
+          // La « Prochaine étape » suit le nouveau statut (un refus n'attend plus de réponse).
+          const nextFor = status === STATUS.INTERVIEW ? 'Préparer l’entretien' : status === STATUS.REFUSED || status === STATUS.DROPPED ? '' : null;
+          if (nextFor !== null && String(byName.r[COL.NEXT]).trim() !== nextFor) changes.push([COL.NEXT, nextFor]);
+        }
         // Offre proposée puis envoyée : la date d'envoi compte pour l'objectif du jour.
         if (!toDate(byName.r[COL.DATE]) && (RANK[status] || 0) >= 1) changes.push([COL.DATE, new Date(app.sentAt)]);
         const last = toDate(byName.r[COL.LAST_NEWS]);
@@ -695,7 +700,7 @@ const CandidaturesSheetService = (() => {
     /** Outils partagés avec OfferMatchService (offres proposées, lettres). */
     sheetTools: Object.freeze({
       open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),
-      HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify
+      HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify, UNKNOWN_COMPANY
     }),
     // exposés pour les tests locaux
     _countryOf: countryOf,

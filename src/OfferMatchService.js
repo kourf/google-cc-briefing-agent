@@ -222,9 +222,13 @@ const OfferMatchService = (() => {
 
     const batch = inbox.slice(0, PER_RUN);
     const rows = readRows(sheet);
+    // Même offre publiée sur deux sites (LinkedIn et jobup…) : même intitulé précis et entreprise inconnue d'un côté.
+    const unknownCo = (c) => !String(c || '').trim() || T().UNKNOWN_COMPANY.test(String(c));
+    const sameLongTitle = (a, b) => plain(a).length >= 25 && plain(a) === plain(b);
     const already = (o) =>
       rows.some((x) => (o.url && String(x.r[COL.LINK]).trim() === o.url) ||
-        (o.company && T().sameCompany(x.r[COL.COMPANY], o.company) && plain(x.r[COL.JOB]) === plain(o.title)));
+        (o.company && T().sameCompany(x.r[COL.COMPANY], o.company) && plain(x.r[COL.JOB]) === plain(o.title)) ||
+        (sameLongTitle(x.r[COL.JOB], o.title) && (unknownCo(x.r[COL.COMPANY]) || unknownCo(o.company))));
     const fresh = batch.filter((o) => !already(o));
     const done = (list) => {
       const seen = readJson(SEEN_KEY, []);
