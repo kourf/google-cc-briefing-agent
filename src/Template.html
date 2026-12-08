@@ -340,7 +340,13 @@
       <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 4px;">Votre tableau de candidatures</div>
       <? if (cs.yesterday) { var ydone = cs.yesterday.missingSuisse === 0 && cs.yesterday.missingFrance === 0; ?>
       <div style="font-size: 13px; color: <?= ydone ? '#166534' : '#B45309' ?>; font-weight: 700; margin-bottom: 4px;">Objectif <?= cs.yesterday.label || 'd’hier' ?> : Suisse <?= cs.yesterday.suisse ?>/<?= cs.yesterday.target.suisse ?> &bull; France <?= cs.yesterday.france ?>/<?= cs.yesterday.target.france ?><?= ydone ? ' — atteint' : '' ?></div>
+      <? if (cs.week && cs.week.days > 1) { var wdone = cs.week.missingSuisse === 0 && cs.week.missingFrance === 0; ?>
+      <div style="font-size: 13px; color: <?= wdone ? '#166534' : '#B45309' ?>; font-weight: 700; margin-bottom: 4px;">Cette semaine (lundi à hier) : Suisse <?= cs.week.suisse ?>/<?= cs.week.target.suisse ?> &bull; France <?= cs.week.france ?>/<?= cs.week.target.france ?><?= wdone ? ' — tenu' : ' — il te manque ' + (cs.week.missingSuisse + cs.week.missingFrance) ?></div>
+      <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 4px;"><?= cs.todayGoal || '' ?></div>
+      <? } ?>
+      <? if (cs.applyBlock) { ?>
+      <div style="font-size: 12.5px; color: #3730A3; margin-bottom: 4px;"><strong>Ton créneau Candidatures :</strong> <?= cs.applyBlock ?>.</div>
       <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 8px;"><?= cs.total ?> ligne<?= cs.total > 1 ? 's' : '' ?> &bull; <?= cs.toApplyCount ?> offre<?= cs.toApplyCount > 1 ? 's' : '' ?> à postuler &bull; <?= cs.toFollowUpCount ?> sans réponse depuis 7 jours ou plus</div>
       <? if (cs.proposalsCount > 0) { ?>
@@ -353,6 +359,14 @@
       <? } ?>
       <? if (cs.letters && cs.letters.length > 0) { ?>
       <div style="font-size: 12.5px; color: #3730A3; margin: 4px 0 6px 0;"><strong>Lettres prêtes dans vos brouillons Gmail :</strong> <?= cs.letters.join(' ; ') ?>. Relisez, joignez votre CV, envoyez.</div>
+      <? } ?>
+      <? var cvs = cs.cvTips || []; if (cvs.length > 0) { ?>
+      <div style="background: #EEF2FF; border: 1px solid #C7D2FE; border-radius: 8px; padding: 10px 12px; margin: 6px 0 8px 0;">
+        <div style="font-size: 13px; font-weight: 700; color: #3730A3; margin-bottom: 4px;">Ton CV pour ces offres (conseils, tu gardes la main)</div>
+        <? for (var cv = 0; cv < cvs.length; cv++) { ?>
+        <div style="font-size: 12.5px; color: #374151; margin-bottom: 4px;"><strong><?= cvs[cv].label ?> :</strong> <?= cvs[cv].tips ?></div>
+        <? } ?>
+      </div>
       <? } ?>
       <? var preps = cs.interviewPreps || []; for (var ip = 0; ip < preps.length; ip++) { var pp = preps[ip]; ?>
       <div style="background: #F0FDF4; border: 1px solid #BBF7D0; border-radius: 8px; padding: 10px 12px; margin: 6px 0 8px 0;">

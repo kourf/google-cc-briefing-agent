@@ -818,6 +818,53 @@ const OfferMatchService = (() => {
     return { prepared };
   };
 
+  const CV_PER_RUN = 2;
+  const CV_MARK = 'CV à adapter :';
+
+  /** Une ligne lisible des conseils CV, ajoutée à la colonne « Analyse IA ». */
+  const cvLine = (tips) =>
+    [
+      `${CV_MARK} titre conseillé « ${tips.titre} »`,
+      `à mettre en haut : ${tips.enHaut.join(' ; ')}`,
+      tips.motsCles.length > 0 ? `mots de l’offre à écrire tels quels : ${tips.motsCles.join(', ')}` : '',
+      tips.aRetirer.length > 0 ? `à raccourcir : ${tips.aRetirer.join(' ; ')}` : ''
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+  /**
+   * Conseils pour adapter le CV, pour chaque offre retenue (« Go », « Lettre prête », « À postuler »).
+   * Rien n'est réécrit à la place du candidat : 3 points à remonter, les mots-clés de l'offre, ce qui peut partir.
+   * Nécessite le texte du CV (propriété CV_TEXT) : sans lui, l'IA inventerait.
+   * @returns {{tips: number}|{skipped: string}|null}
+   */
+  const prepareCvTips = () => {
+    if (!String(props().getProperty('CV_TEXT') || '').trim()) return { skipped: 'CV_TEXT absent' };
+    const sheet = T().open();
+    if (!sheet) return null;
+    const { COL, STATUS } = T();
+    const wanted = [STATUS.GO, STATUS.LETTER, STATUS.TODO];
+    const rows = readRows(sheet)
+      .filter((x) => wanted.indexOf(String(x.r[COL.STATUS]).trim()) >= 0 && String(x.r[COL.ANALYSIS]).indexOf(CV_MARK) < 0)
+      .slice(0, CV_PER_RUN);
+    let tips = 0;
+    for (const x of rows) {
+      const page = offerPage(x.r);
+      const advice = GeminiService.adviseCv(profileText(), {
+        title: String(x.r[COL.JOB]).trim(),
+        company: String(x.r[COL.COMPANY]).replace('(à préciser)', '').trim(),
+        text: page.text || `${String(x.r[COL.DETAIL]).trim()} ${String(x.r[COL.ANALYSIS]).trim()}`.trim()
+      });
+      if (!advice) continue;
+      const analysis = String(x.r[COL.ANALYSIS]).trim();
+      sheet.getRange(x.line, COL.ANALYSIS + 1).setValue(`${analysis ? `${analysis} | ` : ''}${cvLine(advice)}`);
+      tips++;
+      console.log(`Conseils CV écrits : ${String(x.r[COL.COMPANY]).trim()} — ${String(x.r[COL.JOB]).trim()}.`);
+    }
+    if (tips > 0) T().saveView(sheet);
+    return { tips };
+  };
+
   /** Fiche entretien gardée pour une ligne du tableau (lue par le briefing), ou null. */
   const interviewPrepFor = (row) => readJson(INTERVIEW_KEY, {})[interviewKey(row)] || null;
 
@@ -832,6 +879,12 @@ const OfferMatchService = (() => {
       console.warn(`Apprentissage des lettres : ${error.message}`);
     }
     const letters = prepareLetters();
+    let cv = null;
+    try {
+      cv = prepareCvTips();
+    } catch (error) {
+      console.warn(`Conseils CV : ${error.message}`);
+    }
     let interviews = null;
     try {
       interviews = prepareInterviews();
@@ -844,7 +897,7 @@ const OfferMatchService = (() => {
     } catch (error) {
       console.warn(`Surveillance des offres : ${error.message}`);
     }
-    return { proposed, learning, letters, interviews, checks };
+    return { proposed, learning, letters, cv, interviews, checks };
   };
 
   return {
@@ -854,6 +907,7 @@ const OfferMatchService = (() => {
     learnFromLetters,
     prepareLetters,
     prepareInterviews,
+    prepareCvTips,
     interviewPrepFor,
     run,
     // exposés pour les tests locaux
@@ -867,6 +921,7 @@ const OfferMatchService = (() => {
     _isClosedPage: isClosedPage,
     _isGone: isGone,
     _letterPart: letterPart,
-    _sendHotAlert: sendHotAlert
+    _sendHotAlert: sendHotAlert,
+    _cvLine: cvLine
   };
 })();

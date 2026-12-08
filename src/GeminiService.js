@@ -1354,6 +1354,56 @@ const GeminiService = (() => {
   };
 
   /**
+   * Conseils pour adapter le CV à une offre (le candidat garde la main : rien n'est réécrit à sa place).
+   * @param {string} profile Texte du CV ou résumé du profil.
+   * @param {{title: string, company: string, text: string}} offer
+   * @returns {{titre: string, enHaut: Array<string>, motsCles: Array<string>, aRetirer: Array<string>}|null}
+   */
+  const adviseCv = (profile, offer) => {
+    const prompt = [
+      `Aide un candidat à adapter son CV pour le poste « ${offer.title} » chez ${offer.company || 'cette entreprise'}.`,
+      'Français simple, phrases courtes, tutoiement, aucun emoji.',
+      'Règle absolue : n\'invente aucune expérience, aucun diplôme, aucune compétence. Tu ne cites que ce qui est déjà dans le profil.',
+      'CHAMPS :',
+      '- "titre" : le titre à mettre en haut du CV pour cette offre, proche de l\'intitulé du poste et vrai pour ce profil (8 mots maximum).',
+      '- "enHaut" : 3 expériences ou compétences DU PROFIL à remonter en premier, chacune liée à une exigence précise de l\'offre (une phrase courte chacune).',
+      '- "motsCles" : 3 à 6 mots-clés écrits dans l\'offre (logiciels, normes, tâches) que le profil possède déjà et qui doivent apparaître tels quels dans le CV.',
+      '- "aRetirer" : 0 à 2 éléments du profil sans intérêt pour cette offre, à raccourcir ou retirer pour gagner de la place (liste vide si rien).',
+      '',
+      `PROFIL DU CANDIDAT :\n${profile}`,
+      '',
+      `TEXTE DE L'OFFRE : ${offer.text || '(non disponible, base-toi sur l\'intitulé)'}`
+    ].join('\n');
+    const parsed = parseJson(generate({
+      purpose: 'conseils CV',
+      prompt,
+      generationConfig: {
+        maxOutputTokens: 1024,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            titre: { type: 'STRING' },
+            enHaut: { type: 'ARRAY', items: { type: 'STRING' } },
+            motsCles: { type: 'ARRAY', items: { type: 'STRING' } },
+            aRetirer: { type: 'ARRAY', items: { type: 'STRING' } }
+          },
+          required: ['titre', 'enHaut', 'motsCles', 'aRetirer'],
+          propertyOrdering: ['titre', 'enHaut', 'motsCles', 'aRetirer']
+        }
+      },
+      minRemainingMs: 30000
+    }));
+    if (!parsed || !Array.isArray(parsed.enHaut) || parsed.enHaut.length === 0) return null;
+    return {
+      titre: Utils.sanitizeText(parsed.titre || '').slice(0, 90),
+      enHaut: cleanList(parsed.enHaut, 3),
+      motsCles: cleanList(parsed.motsCles, 6),
+      aRetirer: cleanList(parsed.aRetirer, 2)
+    };
+  };
+
+  /**
    * Teste la connexion au modèle principal (utilisé par diagnostiquerBriefing).
    * @returns {{ok: boolean, model: string, detail: string}}
    */
@@ -1462,6 +1512,7 @@ const GeminiService = (() => {
     writeCoverLetter,
     extractOfferFacts,
     prepareInterview,
+    adviseCv,
     summarizePromos,
     proposeFileName,
     pingPrimaryModel

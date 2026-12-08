@@ -35,6 +35,13 @@ function executeBriefingPipeline_(sinceSec, options) {
 
   const rawEmails = GmailService.fetchUnreadEmails(sinceSec);
 
+  // Créneau « Candidatures » de 30 min posé avant de lire l'agenda, pour qu'il apparaisse dans le planning.
+  try {
+    ApplyBlockService.planToday();
+  } catch (error) {
+    console.warn(`Créneau Candidatures : ${Utils.redactSensitive(error.message)}`);
+  }
+
   let agenda = { todayEvents: [], tomorrowEvents: [] };
   try {
     agenda = CalendarService.getAgenda();

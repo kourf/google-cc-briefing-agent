@@ -831,6 +831,15 @@ const CandidaturesSheetService = (() => {
     view.proposals = proposals.slice(0, 6);
     view.proposalsCount = proposals.length;
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
+    // Conseils pour adapter le CV (écrits par OfferMatchService dans la colonne « Analyse IA »).
+    view.cvTips = lines
+      .filter((r) => [STATUS.GO, STATUS.LETTER, STATUS.TODO].includes(String(r[COL.STATUS]).trim()))
+      .map((r) => {
+        const m = String(r[COL.ANALYSIS]).match(/CV à adapter : ([^|]+)/);
+        return m ? { label: label(r), tips: m[1].trim().slice(0, 700) } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 3);
     // Fiches entretien (préparées par OfferMatchService pour les lignes « Entretien »).
     view.interviewPreps = lines
       .filter((r) => String(r[COL.STATUS]).trim() === STATUS.INTERVIEW)

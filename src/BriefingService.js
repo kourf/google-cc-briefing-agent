@@ -502,6 +502,7 @@ const BriefingService = (() => {
     const meetingPrep = safely('Préparation des rendez-vous', () => MeetingPrepService.prepare(todayEvents), []);
     const applications = safely('Candidatures', () => JobApplicationsService.forBriefing(), null);
     const candidaturesSheet = safely('Tableau des candidatures', () => CandidaturesSheetService.forBriefing(), null);
+    if (candidaturesSheet) candidaturesSheet.applyBlock = safely('Créneau Candidatures', () => ApplyBlockService.todayLabel(), '');
     const videos = safely('Vidéos suivies', () => VideoDigestService.forBriefing({ markShown: true }), []);
     const instructions = safely('Consignes', () => GmailService.findInstructions().map((c) => c.title), []);
     const history = safely('Personnage du jour', () => HistoryService.forBriefing(), null);
@@ -625,14 +626,23 @@ const BriefingService = (() => {
     const out = ['=== VOTRE TABLEAU DE CANDIDATURES ==='];
     if (cs.yesterday) {
       out.push(`Objectif ${cs.yesterday.label || 'd’hier'} : Suisse ${cs.yesterday.suisse}/${cs.yesterday.target.suisse} • France ${cs.yesterday.france}/${cs.yesterday.target.france}.`);
+      if (cs.week && cs.week.days > 1) {
+        const wdone = cs.week.missingSuisse === 0 && cs.week.missingFrance === 0;
+        out.push(`Cette semaine (lundi à hier) : Suisse ${cs.week.suisse}/${cs.week.target.suisse} • France ${cs.week.france}/${cs.week.target.france}${wdone ? ' — tenu' : ` — il te manque ${cs.week.missingSuisse + cs.week.missingFrance}`}.`);
+      }
       if (cs.todayGoal) out.push(cs.todayGoal);
     }
+    if (cs.applyBlock) out.push(`Ton créneau Candidatures : ${cs.applyBlock}.`);
     out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
     if (cs.proposalsCount > 0) {
       out.push(`Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
       cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.warning ? ` — ${p.warning}` : ''}${p.url ? ` — ${p.url}` : ''}`));
     }
     if (cs.letters && cs.letters.length > 0) out.push(`Lettres prêtes dans vos brouillons Gmail : ${cs.letters.join(' ; ')}.`);
+    if (cs.cvTips && cs.cvTips.length > 0) {
+      out.push('Ton CV pour ces offres (conseils, tu gardes la main) :');
+      cs.cvTips.forEach((c) => out.push(`• ${c.label} : ${c.tips}`));
+    }
     (cs.interviewPreps || []).forEach((p) => {
       out.push(`FICHE ENTRETIEN — ${p.label}${p.url ? ` — ${p.url}` : ''}`);
       if (p.entreprise) out.push(p.entreprise);
