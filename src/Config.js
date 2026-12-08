@@ -169,8 +169,8 @@ const Config = (() => {
    * @type {ReadonlyArray<{name: string, hint: string}>}
    */
   const EMAIL_CATEGORIES = Object.freeze([
-    { name: EMAIL_CATEGORY.JOBS, hint: "Offres d'emploi, candidatures, cabinets de recrutement (Michael Page, Meteojob, HelloWork, Apec, Indeed, offres LinkedIn)" },
-    { name: EMAIL_CATEGORY.ADMIN, hint: 'Services publics, aides, impôts, formations officielles (France Travail, CAF, Ameli, impots.gouv)' },
+    { name: EMAIL_CATEGORY.JOBS, hint: "Offres d'emploi, candidatures, cabinets de recrutement (Michael Page, Meteojob, HelloWork, Apec, Indeed, offres LinkedIn, alertes emploi France Travail)" },
+    { name: EMAIL_CATEGORY.ADMIN, hint: 'Services publics, aides, impôts, formations officielles (France Travail sauf ses alertes d’offres d’emploi, CAF, Ameli, impots.gouv)' },
     { name: EMAIL_CATEGORY.BANK, hint: 'Revolut, Société Générale, PayPal, Qonto, virements, relevés bancaires' },
     { name: EMAIL_CATEGORY.HEALTH, hint: 'Consultations, médecins, ordonnances, praticiens (Doctolib, Qare)' },
     { name: EMAIL_CATEGORY.ORDERS, hint: 'Chronopost, Colissimo, Amazon, UPS, suivi de colis, commandes en cours' },
@@ -196,8 +196,20 @@ const Config = (() => {
     keywords: [
       'comptable', 'comptabilité', 'finance', 'financier', 'financière', 'fiduciaire', 'contrôleur', 'contrôleuse',
       'controlling', 'controller', 'audit', 'auditeur', 'ifrs', 'trésorerie', 'accountant', 'accounting', 'treuhand',
-      'buchhalter', 'reporting', 'consolidation', 'fiscalité', 'paie', 'gestionnaire'
+      'buchhalter', 'reporting', 'consolidation', 'fiscalité', 'paie', 'gestionnaire',
+      // Banque et conseil aux entreprises (postes d'entrée visés depuis l'audit).
+      'banque', 'bancaire', 'crédit', 'crédits', 'credit analyst', 'analyste crédit', 'chargé d’affaires', "chargé d'affaires",
+      'chargé de clientèle', 'conseiller clientèle', 'conseiller de clientèle', 'conformité', 'compliance', 'kyc',
+      'révision', 'réviseur', 'réviseuse', 'auditrice', 'création d’entreprise', "création d'entreprise"
     ],
+    /** Postes visés en plus de la comptabilité et de l'audit, donnés à l'IA qui note les offres. */
+    targets: [
+      'Vise aussi la banque et le conseil aux entreprises : analyste crédit, conseiller ou chargé de clientèle bancaire (particuliers et professionnels),',
+      'chargé d’affaires professionnels, back-office crédits, conformité / KYC / contrôle interne, accompagnement de créateurs d’entreprise (BPI, CCI, réseaux de prêt d’honneur).',
+      'Accepte les postes d’entrée : assistant, junior, CDD, intérim et alternance.',
+      'Son expérience d’audit (analyse des états financiers, de la liquidité, du patrimoine, des cycles comptables) est directement utile pour analyser un dossier de crédit :',
+      'un poste bancaire junior, assistant ou en alternance qui n’exige pas d’expérience bancaire ne doit pas être noté bas pour ce seul manque.'
+    ].join(' '),
     swissLocations: [
       'suisse', 'switzerland', 'schweiz', 'genève', 'geneve', 'geneva', 'lausanne', 'vaud', 'nyon', 'rolle', 'morges',
       'montreux', 'vevey', 'yverdon', 'fribourg', 'neuchâtel', 'neuchatel', 'valais', 'sion', 'berne', 'bern', 'zurich',

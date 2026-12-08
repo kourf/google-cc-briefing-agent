@@ -634,7 +634,9 @@ const OfferMatchService = (() => {
       location: o.location || pages[i].city,
       text: pages[i].text || (o.context ? `(Page de l'offre illisible. Extrait du mail d'alerte : ${o.context})` : '')
     }));
-    const analyses = GeminiService.scoreJobOffers(profileText(), withText);
+    const analyses = GeminiService.scoreJobOffers(`${profileText()}
+
+POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
     if (analyses === null) {
       console.warn(`Offres proposées : IA indisponible, ${toScore.length} offre(s) gardée(s) pour le prochain passage.`);
       return { scored: 0, added: 0, postponed: toScore.length };

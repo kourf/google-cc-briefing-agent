@@ -224,7 +224,7 @@ const GeminiService = (() => {
       "   - 'summary' : l'instruction concrète en 1 phrase active (quoi faire et pourquoi).",
       "   - 'contactPhone' : si l'action consiste à appeler quelqu'un, le numéro à composer recopié EXACTEMENT depuis l'e-mail (voir 'telephonesDuMail'), sinon vide. 'contactHours' : les horaires d'appel s'ils sont écrits dans l'e-mail, sinon vide. N'invente JAMAIS un numéro ou un horaire.",
       '',
-      `3. PLATEFORMES D'EMPLOI : tout e-mail de Michael Page, Meteojob, HelloWork, Apec, Indeed ou mentionnant 'Finance & Accounting', 'Fiduciaire', 'Comptable', 'Treuhand' va dans '${C.JOBS}'.`,
+      `3. PLATEFORMES D'EMPLOI : tout e-mail de Michael Page, Meteojob, HelloWork, Apec, Indeed, toute alerte d’offres de France Travail (« Mes alertes emploi », nouvelles offres) ou tout e-mail mentionnant 'Finance & Accounting', 'Fiduciaire', 'Comptable', 'Treuhand' va dans '${C.JOBS}'.`,
       '',
       '4. TRADUCTION OBLIGATOIRE EN FRANÇAIS des intitulés allemands ou anglais :',
       "   - 'Sachbearbeiter/in Treuhand & Administration (m/w/d)' -> 'Collaborateur en fiduciaire et administration (H/F)'",

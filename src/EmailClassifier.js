@@ -36,7 +36,7 @@ const EmailClassifier = (() => {
         keywords: [
           'michael page', 'michaelpage', 'meteojob', 'hellowork', 'apec', 'indeed', 'welcome to the jungle',
           'jobup', 'offres finance', 'finance & accounting', 'treuhand', 'fiduciaire', 'recrutement',
-          'candidature', "offre d'emploi", 'offre d’emploi', "offres d'emploi", 'offres d’emploi', 'job', 'jobs'
+          'candidature', 'alerte emploi', 'alertes emploi', "offre d'emploi", 'offre d’emploi', "offres d'emploi", 'offres d’emploi', 'job', 'jobs'
         ]
       },
       {
