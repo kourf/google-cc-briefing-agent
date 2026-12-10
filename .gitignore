@@ -20,3 +20,4 @@ desktop.ini
 
 # CV et donnees personnelles (jamais publies : depot public)
 cv-prive/
+src/CvAdaptes.js

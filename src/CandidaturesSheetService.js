@@ -23,15 +23,15 @@ const CandidaturesSheetService = (() => {
     'N°', 'Date d’envoi', 'Entreprise', 'Poste', 'Ville', 'Contrat', 'Lien de l’offre', 'Contact',
     'E-mail / LinkedIn du contact', 'Statut', 'Dernière nouvelle', 'Jours sans réponse', 'Relance conseillée le',
     'Prochaine étape', 'Ma note (1-5)', 'Infos entreprise', 'Notes', 'Détail de l’offre', 'Origine', 'Mail (Gmail)',
-    'Note IA /10', 'Analyse IA (atouts, manques, pièges)'
+    'Note IA /10', 'Analyse IA (atouts, manques, pièges)', 'Mon CV adapté'
   ]);
   /** Index (0-based) des colonnes. */
   const COL = Object.freeze({
     NUM: 0, DATE: 1, COMPANY: 2, JOB: 3, CITY: 4, CONTRACT: 5, LINK: 6, CONTACT: 7, CONTACT_MAIL: 8,
     STATUS: 9, LAST_NEWS: 10, DAYS: 11, RELANCE: 12, NEXT: 13, NOTE: 14, INFOS: 15, NOTES: 16, DETAIL: 17,
-    ORIGIN: 18, MAIL: 19, SCORE: 20, ANALYSIS: 21
+    ORIGIN: 18, MAIL: 19, SCORE: 20, ANALYSIS: 21, CV: 22
   });
-  const WIDTHS = [40, 95, 170, 260, 130, 140, 200, 120, 180, 110, 110, 90, 110, 220, 70, 240, 260, 260, 110, 110, 80, 360];
+  const WIDTHS = [40, 95, 170, 260, 130, 140, 200, 120, 180, 110, 110, 90, 110, 220, 70, 240, 260, 260, 110, 110, 80, 360, 330];
 
   const STATUS = Object.freeze({
     PROPOSED: 'Proposée', GO: 'Go', LETTER: 'Lettre prête',
@@ -231,6 +231,19 @@ const CandidaturesSheetService = (() => {
    */
   const ensureColumns = (sheet) => {
     if (sheet.getMaxColumns() < HEADERS.length) sheet.insertColumnsAfter(sheet.getMaxColumns(), HEADERS.length - sheet.getMaxColumns());
+    // Colonne « Mon CV adapté » (demande du 11/12/2026) : ajoutée en dernier, sans toucher aux autres.
+    if (String(sheet.getRange(1, COL.CV + 1).getValue()).trim() !== HEADERS[COL.CV]) {
+      sheet.getRange(1, COL.CV + 1).setValue(HEADERS[COL.CV])
+        .setFontWeight('bold').setFontColor('#FFFFFF').setBackground('#1F3A5F').setVerticalAlignment('middle').setWrap(true);
+      sheet.setColumnWidth(COL.CV + 1, WIDTHS[COL.CV]);
+      sheet.getRange(2, COL.CV + 1, Math.max(sheet.getMaxRows() - 1, 1), 1)
+        .setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP).setFontSize(10);
+      if (sheet.getFilter()) {
+        sheet.getFilter().remove();
+        sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 2), HEADERS.length).createFilter();
+      }
+      console.log('Tableau des candidatures : colonne « Mon CV adapté » ajoutée.');
+    }
     const current = sheet.getRange(1, COL.SCORE + 1, 1, 2).getValues()[0];
     if (String(current[0]).trim() === HEADERS[COL.SCORE] && String(current[1]).trim() === HEADERS[COL.ANALYSIS]) return false;
     const rows = Math.max(sheet.getMaxRows() - 1, 1);
@@ -407,6 +420,35 @@ const CandidaturesSheetService = (() => {
       .trim() || 'Candidature (voir le mail)';
 
   /**
+   * Colonne « Mon CV adapté » : recopie la liste des CV fabriqués sur le PC (fichier CvAdaptes.js,
+   * généré par cv-prive/generer-cv.js, envoyé par clasp mais jamais sur GitHub car il est privé).
+   * Repère la ligne par son N° et vérifie que l'entreprise ou le poste correspond. N'écrit que si le texte change.
+   * @returns {number} Nombre de cellules mises à jour.
+   */
+  const syncCvs = (sheet) => {
+    const list = typeof CV_ADAPTES !== 'undefined' && Array.isArray(CV_ADAPTES) ? CV_ADAPTES : [];
+    if (list.length === 0 || sheet.getLastRow() < 2) return 0;
+    const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, HEADERS.length).getValues();
+    let written = 0;
+    list.forEach((cv) => {
+      const i = data.findIndex((r) => Number(r[COL.NUM]) === Number(cv.numero));
+      if (i < 0) return;
+      const r = data[i];
+      const sameRow = sameCompany(r[COL.COMPANY], cv.entreprise) || sameJobTitle(r[COL.JOB], cv.poste) || UNKNOWN_COMPANY.test(String(r[COL.COMPANY]));
+      if (!sameRow) {
+        console.warn(`CV adapté n°${cv.numero} : la ligne ne correspond plus (${r[COL.COMPANY]}), rien écrit.`);
+        return;
+      }
+      const text = `Prêt le ${cv.date} : ${cv.fichier} — dossier « ${cv.dossier} » (PC : cv-prive > sortie)`;
+      if (String(r[COL.CV]).trim() === text) return;
+      sheet.getRange(i + 2, COL.CV + 1).setValue(text);
+      written++;
+    });
+    if (written) console.log(`Tableau des candidatures : ${written} CV adapté(s) noté(s) dans la colonne « Mon CV adapté ».`);
+    return written;
+  };
+
+  /**
    * Ajoute au tableau les candidatures repérées dans Gmail et fait avancer les statuts.
    * Sans onglet « Candidatures » (pas encore mis au propre), ne fait rien.
    * @returns {{added: number, updated: number}|null}
@@ -423,6 +465,11 @@ const CandidaturesSheetService = (() => {
       CandidaturesGuideService.ensure(); // onglet « Comment ça marche » réécrit quand la légende change
     } catch (error) {
       console.warn(`Légende du tableau : ${error.message}`);
+    }
+    try {
+      syncCvs(sheet);
+    } catch (error) {
+      console.warn(`Colonne « Mon CV adapté » : ${error.message}`);
     }
     let memory = {};
     try {

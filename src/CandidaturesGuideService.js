@@ -8,7 +8,7 @@
 
 const CandidaturesGuideService = (() => {
   const TAB = 'Comment ça marche';
-  const VERSION = 1;
+  const VERSION = 2;
   const VERSION_KEY = 'CANDIDATURES_GUIDE_VERSION';
   const NAVY = '#1F3A5F';
 
@@ -46,7 +46,8 @@ const CandidaturesGuideService = (() => {
     ['Origine', 'D’où vient la ligne : « Offre proposée (IA) », « Site d’emploi (auto) », « Gmail (auto) », « Saisie manuelle ».', 'L’assistant'],
     ['Mail (Gmail)', 'Lien vers le mail de la candidature.', 'L’assistant'],
     ['Note IA /10', 'À quel point l’offre colle à ton CV. 8/10 ou plus : tu reçois tout de suite un mail « Offre à saisir ».', 'L’assistant'],
-    ['Analyse IA', 'Atouts, manques et pièges de l’offre. Puis « Lecture de la fiche » (offre lue en entier ou non) et « CV à adapter » (titre conseillé, 3 points à mettre en haut, mots de l’offre à reprendre).', 'L’assistant']
+    ['Analyse IA', 'Atouts, manques et pièges de l’offre. Puis « Lecture de la fiche » (offre lue en entier ou non) et « CV à adapter » (titre conseillé, 3 points à mettre en haut, mots de l’offre à reprendre).', 'L’assistant'],
+    ['Mon CV adapté', 'Le CV fait exprès pour cette offre : son nom et son dossier sur ton PC (OneDrive > … > cv-prive > sortie). Dans ce dossier, le fichier « A-LIRE.txt » dit ce qui a été adapté et ce que l’offre demande en plus.', 'Claude (sur ton PC)']
   ];
 
   /** Couleur de ligne -> sens. */
@@ -64,7 +65,7 @@ const CandidaturesGuideService = (() => {
     '1. Le matin, ouvre ton briefing : partie « Votre tableau de candidatures » (objectif, offres proposées, lettres prêtes, conseils CV, relances).',
     '2. Pendant ton bloc « Emploi » de l’agenda : la liste du jour est écrite dans sa description.',
     '3. Dans ce tableau, mets « Go » sur les offres jaunes qui te plaisent.',
-    '4. Dans Gmail > Brouillons : relis chaque lettre, adapte ton CV avec les conseils, joins-le, envoie.',
+    '4. Dans Gmail > Brouillons : relis chaque lettre. Prends le CV indiqué dans la colonne « Mon CV adapté » (ou demande-le à Claude), joins-le, envoie.',
     '5. Envoie aussi les relances prêtes. Le statut change tout seul.',
     '6. Objectif : 3 candidatures en Suisse et 3 en France par jour (sauf le jeudi, ton jour off). Le compteur est dans le briefing.'
   ];
