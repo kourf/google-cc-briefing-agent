@@ -583,6 +583,7 @@ const BriefingService = (() => {
       htmlBody,
       name: 'Mon Briefing Quotidien'
     });
+    ReportLabelsService.runSafely();
 
     return { success: true, recipient: recipientEmail, subject: emailSubject, stats };
   };

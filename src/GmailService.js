@@ -240,7 +240,7 @@ const GmailService = (() => {
   };
 
   /** Nombre de mails récents d'un dossier transmis à l'analyse IA. */
-  const URGENT_CONTEXT_MESSAGES = 6;
+  const URGENT_CONTEXT_MESSAGES = 8;
   /** Longueur maximale du texte de chaque mail transmis à l'analyse IA. */
   const URGENT_CONTEXT_BODY_CHARS = 1500;
   /** PDF joints transmis à l'analyse IA (les plus récents), et taille maximale de chacun. */
@@ -336,7 +336,9 @@ const GmailService = (() => {
   const CLOSURE_CONFIRMED = /\b(?:compte|contrat|abonnement)\b.{0,80}\b(?:est|a ete)\s+(?:(?:bien|desormais|maintenant|definitivement)\s+)*(?:cloture|ferme|resilie)\b/;
   const CLOSURE_NOT_YET = /\b(?:si|lorsque|quand|avant que|pas)\b/;
   /** Une somme est encore réclamée : la fin du compte ne suffit pas à dire que tout est terminé. */
-  const CLAIM_PATTERN = /relance|impaye|mise en demeure|regularis|recouvrement|dernier rappel|reste(?:nt)? du|solde (?:debiteur|insuffisant|negatif)/;
+  const CLAIM_PATTERN = /relance|impaye|mise en demeure|regularis|recouvrement|dernier rappel|reste(?:nt)? du|solde (?:debiteur|insuffisant|negatif)|\bfrais\b.{0,30}\bdus?\b|\bsont dus\b|ajoutez de l.argent/;
+  /** Dette envers un AUTRE organisme, signalée par la banque : la clôture du compte ne l'efface pas. */
+  const THIRD_PARTY_CLAIM = /\bsaisie\b|tiers detenteur/;
   /** Messageries personnelles : le domaine ne désigne pas un organisme. */
   const WEBMAIL_DOMAINS = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|icloud|me|orange|wanadoo|free|sfr|laposte|gmx|bluewin|proton|protonmail)\./;
 
@@ -431,7 +433,9 @@ const GmailService = (() => {
    *
    * @param {Array<GoogleAppsScript.Gmail.GmailMessage>} chronological Du plus ancien au plus récent.
    * @param {Array<string>} own Adresses de l'utilisateur.
-   * @returns {{date: string, subject: string}|null}
+   * @returns {{date: string, subject: string, openClaim: boolean, thirdParty: {date: string, subject: string}|null}|null}
+   *   openClaim : une somme avait été réclamée avant, et aucun mail ne la dit payée ou annulée.
+   *   thirdParty : saisie signalée dans ce dossier pour le compte d'un autre organisme.
    */
   const findConfirmedClosure = (chronological, own) => {
     for (let i = chronological.length - 1; i >= 0; i--) {
@@ -448,10 +452,20 @@ const GmailService = (() => {
         body = plainText(m.getPlainBody()).replace(/\s+/g, ' ');
       } catch {}
       if (CLAIM_PATTERN.test(body)) return null;
-      return {
-        date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
-        subject: Utils.sanitizeText(m.getSubject() || '')
-      };
+      const view = (msg) => ({
+        date: Utilities.formatDate(msg.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+        subject: Utils.sanitizeText(msg.getSubject() || '')
+      });
+      let openClaim = false;
+      let thirdParty = null;
+      for (const before of chronological.slice(0, i)) {
+        if (own.includes(senderAddress(before.getFrom()))) continue;
+        const s = plainText(before.getSubject());
+        if (THIRD_PARTY_CLAIM.test(s)) thirdParty = view(before);
+        else if (CLAIM_PATTERN.test(s)) openClaim = true;
+        else if (/paiement (?:bien )?(?:recu|confirme)|\bsoldee?\b|dette annulee|regularisation confirmee/.test(s)) openClaim = false;
+      }
+      return Object.assign(view(m), { openClaim, thirdParty });
     }
     return null;
   };

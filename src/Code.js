@@ -94,12 +94,21 @@ function preparerSuivisAutomatiques() {
   };
   step('Rappel d’échéance', () => EveningDebriefService.sendDeadlineAlerts());
   step('Candidatures', () => JobApplicationsService.refresh());
+  step('Rangement des mails de l’assistant', () => ReportLabelsService.run());
   step('Tableau des candidatures', () => CandidaturesSheetService.sync());
   step('Offres proposées et lettres', () => OfferMatchService.run());
   step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
   step('Anciennes promotions (archivage)', () => PromoDigestService.archiveOld());
   console.log('=== Suivis automatiques terminés ===');
+}
+
+/**
+ * Range tout de suite les briefings, débriefings et alertes (anciens compris) sous « 0. Mon assistant ».
+ * Pose seulement des étiquettes : n'envoie, n'archive et ne supprime rien.
+ */
+function rangerMailsAssistant() {
+  return ReportLabelsService.run({ all: true });
 }
 
 /**

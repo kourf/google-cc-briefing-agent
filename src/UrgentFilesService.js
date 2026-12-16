@@ -18,7 +18,7 @@ const UrgentFilesService = (() => {
   /** Préfixe des entrées de mémoire (une propriété du script par dossier). */
   const CACHE_PREFIX = 'URGENT_FILE::';
   /** Version des consignes d'analyse : la changer force une nouvelle analyse de tous les dossiers. */
-  const ANALYSIS_VERSION = 11;
+  const ANALYSIS_VERSION = 12;
   /** Un dossier reste marqué « Nouveau » pendant ce délai après l'arrivée d'un nouveau mail. */
   const NEW_BADGE_MS = 20 * 3600 * 1000;
   /** Au premier suivi (sans mémoire), un dossier est « Nouveau » si son dernier mail date de moins de 36 h. */
@@ -186,6 +186,50 @@ const UrgentFilesService = (() => {
       return { draft: null, pending: wanted };
     }
   };
+
+  /**
+   * Points encore ouverts d'un dossier dont le compte est clôturé. Un compte fermé ne prouve pas que
+   * l'ancienne somme est annulée, et n'efface jamais une saisie décidée par un autre organisme.
+   * Une note « Suivi : … » de l'utilisateur lève le doute.
+   *
+   * @param {Object|null} closure - Voir GmailService (findConfirmedClosure).
+   * @param {Object|null} analysis
+   * @param {Array<{note: string}>} notes
+   * @returns {{warning: string, action: string, askConfirmation: boolean}|null} null = rien à signaler.
+   */
+  const closureDoubt = (closure, analysis, notes) => {
+    if (!closure) return null;
+    const settled = Boolean(analysis) && analysis.niveau === 'regle';
+    const claim = closure.openClaim && !(settled && notes.length > 0);
+    const third = closure.thirdParty && !notes.some((n) => /saisie|satd|imp[oô]t|dgfip/i.test(n.note)) ? closure.thirdParty : null;
+    if (settled && !claim && !third) return null;
+    const warnings = [];
+    if (claim) warnings.push(`Compte clôturé (mail du ${closure.date}), mais aucun mail ne dit que l’ancienne somme réclamée est annulée. Ne payez rien avant d’avoir une réponse écrite.`);
+    if (third) warnings.push(`« ${third.subject} » (mail du ${third.date}) concerne une dette envers un autre organisme : la clôture du compte ne l’efface pas.`);
+    if (warnings.length === 0) warnings.push(`Mail du ${closure.date} : « ${closure.subject} », sans relance depuis. Ne payez rien avant d’avoir vérifié avec l’organisme.`);
+    return {
+      warning: warnings.join(' '),
+      action: third && !claim
+        ? 'Demander à l’organisme à l’origine de la saisie si elle est toujours due.'
+        : `Demander une confirmation écrite que plus rien n’est dû${third ? ', et vérifier la saisie auprès de l’organisme qui l’a demandée' : ''}.`,
+      askConfirmation: Boolean(claim)
+    };
+  };
+
+  /** Mail demandant à l'organisme de confirmer que plus rien n'est dû (texte fixe, aucun engagement). */
+  const confirmationLetter = (closure, official) => ({
+    destinataire: (official && official.email) || '',
+    objet: `Demande de confirmation écrite – ${closure.subject}`,
+    corps: [
+      'Madame, Monsieur,',
+      `Votre e-mail du ${closure.date} m’informe de la clôture de mon compte (« ${closure.subject} »).`,
+      'Pouvez-vous me confirmer par écrit :\n- que plus aucune somme n’est due au titre de ce compte et de son abonnement ;\n- qu’aucun dossier n’a été transmis à une agence de recouvrement ?',
+      'Si une somme restait due, merci de m’en indiquer le détail par retour de mail.',
+      'Je vous remercie par avance pour votre réponse.',
+      `Cordialement,\n${Config.DEFAULTS.RECIPIENT_NAME}`
+    ].join('\n\n'),
+    pointsAjoutes: ['demande de confirmation écrite', 'question sur l’agence de recouvrement']
+  });
 
   /**
    * Partie « Comment faire » d'un dossier, prête pour l'affichage.
@@ -376,7 +420,7 @@ const UrgentFilesService = (() => {
         for (const d of dossiers) {
           const a = analyses[d.key];
           if (!a) continue;
-          // Compte clôturé sans relance depuis : aucun mail à préparer, même si l'IA en propose un.
+          // Compte clôturé : jamais le mail de l'IA (la demande de confirmation est écrite par le programme).
           const raw = toAnalyze.find((s) => s.file.key === d.key).file;
           if (raw.closure || a.niveau === 'regle') a.brouillon = null;
           // Vos notes de suivi comptent comme source : « virement payé » écrit dans une note est un fait.
@@ -426,10 +470,17 @@ const UrgentFilesService = (() => {
       let draftJustSaved = false;
       // Brouillon préparé plus tôt et devenu inutile : jamais supprimé d'office, mais signalé.
       let obsoleteDraft = (cache && cache.obsoleteDraft) || null;
+      const doubt = closureDoubt(file.closure, analysis, notes);
+      if (fresh && doubt && doubt.askConfirmation) fresh.brouillon = confirmationLetter(file.closure, OfficialContacts.forKey(file.key));
       if (fresh) {
         pendingDraft = null;
         if (fresh.brouillon) {
-          const saved = saveDraft(draft, fresh.brouillon);
+          let saved = saveDraft(draft, fresh.brouillon);
+          if (doubt && saved.draft && saved.draft.userEdited && saved.draft.subject !== fresh.brouillon.objet) {
+            // Ancien mail que vous aviez retouché (ex. promesse de paiement) : gardé, mais remplacé par le bon.
+            obsoleteDraft = { id: saved.draft.id, subject: saved.draft.subject };
+            saved = saveDraft(null, fresh.brouillon);
+          }
           draft = saved.draft;
           pendingDraft = saved.pending;
           draftJustSaved = Boolean(saved.draft);
@@ -472,13 +523,13 @@ const UrgentFilesService = (() => {
         }
       }
       // Affiché seulement s'il est toujours dans vos Brouillons (ni envoyé, ni supprimé).
-      const closedButOpen = Boolean(file.closure) && (!analysis || analysis.niveau !== 'regle');
+      const closedButOpen = Boolean(doubt);
       let visibleDraft = draft && (draftJustSaved || findDraft(draft.id)) ? draft : null;
-      if (closedButOpen && visibleDraft) {
+      if (closedButOpen && visibleDraft && !/^Demande de confirmation écrite/.test(visibleDraft.subject)) {
         obsoleteDraft = { id: visibleDraft.id, subject: visibleDraft.subject };
         visibleDraft = null;
       }
-      const uselessDraft = obsoleteDraft && !visibleDraft && findDraft(obsoleteDraft.id) ? obsoleteDraft : null;
+      const uselessDraft = obsoleteDraft && (!visibleDraft || visibleDraft.id !== obsoleteDraft.id) && findDraft(obsoleteDraft.id) ? obsoleteDraft : null;
 
       // « Nouveau » : le dernier mail a été vu récemment (ou, au premier suivi, reçu depuis moins de 36 h).
       const isNew = now - firstSeenAt < (currentMemory ? NEW_BADGE_MS : FIRST_RUN_NEW_MS);
@@ -491,7 +542,7 @@ const UrgentFilesService = (() => {
       const silentDays = file.lastDate ? Utils.dayNumber(new Date()) - Utils.dayNumber(file.lastDate) : 0;
       if (closedButOpen) {
         level = 'a_surveiller';
-        warning = `Mail du ${file.closure.date} : « ${file.closure.subject} », sans relance depuis. Ne payez rien avant d’avoir vérifié avec l’organisme.`;
+        warning = doubt.warning;
       } else if (level === 'urgent' && silentDays > OLD_NEWS_DAYS && notes.length === 0 && !(deadline && deadline.days >= 0)) {
         warning = `Aucune nouvelle depuis ${silentDays} jours : vérifiez que c’est toujours d’actualité avant de payer.`;
       }
@@ -508,10 +559,10 @@ const UrgentFilesService = (() => {
         uselessDraft: uselessDraft ? uselessDraft.subject : '',
         hidden: level === 'regle' && !isNew && settledAt > 0 && now - settledAt > SETTLED_VISIBLE_DAYS * 24 * 3600 * 1000,
         etat: analysis ? analysis.etat : '',
-        prochaineAction: closedButOpen ? 'Demander à l’organisme une confirmation écrite que plus rien n’est dû.'
+        prochaineAction: closedButOpen ? doubt.action
           : !analysis ? ''
           : (deadline ? withoutDeadline(analysis.prochaineAction, analysis.echeance) : analysis.prochaineAction),
-        montant: analysis ? analysis.montant : '',
+        montant: analysis && !closedButOpen ? analysis.montant : '',
         changement: isNew && analysis ? analysis.changement : '',
         deadline,
         lastTime,

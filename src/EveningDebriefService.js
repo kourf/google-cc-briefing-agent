@@ -311,6 +311,7 @@ const EveningDebriefService = (() => {
       htmlBody: page('Mon Débriefing du soir', `Bonsoir ${Config.DEFAULTS.RECIPIENT_NAME}, voici le point de votre journée • ${dateTitle}`, html.join('')),
       name: 'Mon Débriefing du soir'
     });
+    ReportLabelsService.runSafely();
     console.log(`Débriefing du soir envoyé : ${mailCount} mail(s), ${organized.urgentItems.length} action(s), ${special.length} rendez-vous demain.`);
     return { subject };
   };
