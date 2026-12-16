@@ -198,9 +198,15 @@ const UrgentFilesService = (() => {
    * @returns {{warning: string, action: string, askConfirmation: boolean}|null} null = rien à signaler.
    */
   const closureDoubt = (closure, analysis, notes) => {
+    // « Je ne dois plus rien », « rien à payer »… écrit par l'utilisateur : la somme est levée, même si l'IA garde
+    // le dossier ouvert pour une autre raison (saisie). « Pas encore confirmé » ne compte pas.
+    const cleared = notes.some((n) => {
+      const t = plain(n.note);
+      return /(?:doi[st]|devez) (?:plus )?rien|rien (?:n.est |a )(?:plus )?(?:du|payer)|dette annulee|solde a 0/.test(t) && !/pas (?:encore )?(?:ete )?confirme/.test(t);
+    });
     if (!closure) return null;
     const settled = Boolean(analysis) && analysis.niveau === 'regle';
-    const claim = closure.openClaim && !(settled && notes.length > 0);
+    const claim = closure.openClaim && !cleared && !(settled && notes.length > 0);
     const third = closure.thirdParty && !notes.some((n) => /saisie|satd|imp[oô]t|dgfip/i.test(n.note)) ? closure.thirdParty : null;
     if (settled && !claim && !third) return null;
     const warnings = [];
