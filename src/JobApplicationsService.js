@@ -54,11 +54,13 @@ const JobApplicationsService = (() => {
     const t = String(text || '').replace(/\s+/g, ' ');
     const employer =
       (t.match(/envoy[ée]e?\s+(?:à|a)\s+(.{2,50}?)\s+pour (?:le|l['’]|ce) (?:poste|offre)/i) ||
-        t.match(/candidature\s+(?:chez|auprès de|aupres de)\s+(.{2,50}?)(?:\s+(?:a bien|a été|est|pour)\b|[.,!;]|$)/i) ||
+        // « Votre candidature … a été reçue par Fiduciaire Exemple SA. » (jobup)
+        t.match(/candidature[^.]{0,120}\sreçue\s+par\s+(?!nous|notre|nos\s|l['’]|le\s|la\s)(.{2,60}?)(?:\s+(?:le|pour)\s|[!;,]|\.(?=\s|$)|$)/i) ||
+        t.match(/candidature\s+(?:chez|auprès de|aupres de)\s+(.{2,50}?)(?:\s+(?:a bien|a été|est|pour)(?![a-zà-ÿ])|[.,!;]|$)/i) ||
         t.match(/(?:application|bewerbung)\s+(?:to|at|bei)\s+(.{2,50}?)(?:\s+(?:has|was|ist|wurde)\b|[.,!;]|$)/i) ||
         [])[1] || '';
     const job =
-      (t.match(/pour (?:le|l['’]) ?(?:poste|offre)(?: de| d['’]|\s*:)?\s*[«"“]?\s*(.{3,80}?)\s*[»"”]?(?:\s+(?:a bien|chez|est|a été|auprès)\b|[.!;]|$)/i) ||
+      (t.match(/pour (?:le|l['’]) ?(?:poste|offre)(?: de| d['’]|\s*:)?\s*[«"“]?\s*(.{3,80}?)\s*[»"”]?(?:\s+(?:a bien|chez|est|a été|auprès)(?![a-zà-ÿ])|[.!;]|$)/i) ||
         t.match(/(?:application for|candidature pour|bewerbung als)\s+(?:the\s+)?(?:position\s+(?:of\s+)?)?[«"“]?(.{3,80}?)[»"”]?(?:\s+(?:at|chez|bei|has|a bien)\b|[.!;]|$)/i) ||
         [])[1] || '';
     return { employer: clip(employer), job: clip(job) };

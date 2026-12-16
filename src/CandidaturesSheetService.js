@@ -61,7 +61,7 @@ const CandidaturesSheetService = (() => {
       .trim();
 
   /** Entreprise pas encore connue : ne doit jamais servir à rapprocher deux candidatures. */
-  const UNKNOWN_COMPANY = /non indiqu|à préciser|a preciser|anonyme|confidenti/i;
+  const UNKNOWN_COMPANY = /non indiqu|non spécifi|non précis|à préciser|a preciser|anonyme|confidenti/i;
   /** Même intitulé de poste (accents, ponctuation et casse ignorés). */
   const sameJobTitle = (a, b) => {
     const x = simplify(a);
@@ -73,8 +73,11 @@ const CandidaturesSheetService = (() => {
     const x = simplify(a);
     const y = simplify(b);
     if (!x || !y) return false;
-    if (x === y || x.includes(y) || y.includes(x)) return true;
-    const wordsX = x.split(' ').filter((w) => w.length >= 4);
+    if (x === y) return true;
+    // Un nom court (« EY ») doit être un mot entier : « Berney » n'est pas « EY ».
+    const holds = (big, small) => (small.length >= 4 && !OfferDedup.isCommonWord(small) ? big.includes(small) : ` ${big} `.includes(` ${small} `) && !OfferDedup.isCommonWord(small));
+    if (holds(x, y) || holds(y, x)) return true;
+    const wordsX = x.split(' ').filter((w) => w.length >= 4 && !OfferDedup.isCommonWord(w));
     return wordsX.some((w) => y.split(' ').includes(w));
   };
 
@@ -448,6 +451,33 @@ const CandidaturesSheetService = (() => {
     return written;
   };
 
+  /** Offre déjà proposée dans le tableau (même entreprise, même poste) et pas encore reliée à un mail. */
+  const findProposedTwin = (rows, autoRow, app) => {
+    const offer = { title: app.job || jobFromSubject(app.subject), company: app.company, location: '', url: '' };
+    return rows.find((x) => x !== autoRow && !String(x.r[COL.MAIL]).trim() && !toDate(x.r[COL.DATE]) &&
+      !/Doublon de la n°/.test(String(x.r[COL.NOTES])) &&
+      [STATUS.PROPOSED, STATUS.GO, STATUS.LETTER, STATUS.TODO, STATUS.EXPIRED].includes(String(x.r[COL.STATUS]).trim()) &&
+      OfferDedup.compare({ title: x.r[COL.JOB], company: x.r[COL.COMPANY], location: '', url: '' }, offer) === 'same') || null;
+  };
+
+  /** Reporte la candidature (statut, dates, mail) sur la ligne de l'offre ; la ligne en double est gardée, en « Expirée ». */
+  const mergeInto = (sheet, from, to) => {
+    const write = (x, c, v) => {
+      sheet.getRange(x.line, c + 1).setValue(v);
+      x.r[c] = v;
+    };
+    [COL.STATUS, COL.DATE, COL.LAST_NEWS, COL.NEXT, COL.MAIL].forEach((c) => write(to, c, from.r[c]));
+    const stamp = Utilities.formatDate(new Date(), tz(), 'dd/MM');
+    const join = (x, text) => [String(x.r[COL.NOTES]).trim(), text].filter(Boolean).join('\n');
+    write(to, COL.NOTES, join(to, `Candidature retrouvée dans Gmail le ${stamp} (ligne n°${from.r[COL.NUM]} regroupée ici).`));
+    write(from, COL.NOTES, join(from, `Doublon de la n°${to.r[COL.NUM]}, regroupé le ${stamp} : le suivi continue sur la n°${to.r[COL.NUM]}.`));
+    write(from, COL.STATUS, STATUS.EXPIRED);
+    write(from, COL.DATE, '');
+    write(from, COL.NEXT, '');
+    write(from, COL.MAIL, '');
+    console.log(`Doublon regroupé : n°${from.r[COL.NUM]} -> n°${to.r[COL.NUM]} (${String(to.r[COL.COMPANY]).trim()}).`);
+  };
+
   /**
    * Ajoute au tableau les candidatures repérées dans Gmail et fait avancer les statuts.
    * Sans onglet « Candidatures » (pas encore mis au propre), ne fait rien.
@@ -488,9 +518,19 @@ const CandidaturesSheetService = (() => {
 
     for (const app of apps) {
       const status = app.relancedAt && app.status === 'envoyee' ? STATUS.RELANCED : FROM_MAIL_STATUS[app.status] || STATUS.SENT;
-      const byMail = rows.find((x) => String(x.r[COL.MAIL]).includes(app.id));
+      let byMail = rows.find((x) => String(x.r[COL.MAIL]).includes(app.id));
+      // Ligne ajoutée depuis Gmail alors que l'offre était déjà dans le tableau : une seule ligne est gardée.
+      const twin = byMail && /\(auto\)/.test(String(byMail.r[COL.ORIGIN])) ? findProposedTwin(rows, byMail, app) : null;
+      if (twin) {
+        mergeInto(sheet, byMail, twin);
+        byMail = twin;
+        updated++;
+      }
       const candidates = byMail ? [] : rows.filter((x) => {
-        if (String(x.r[COL.MAIL]).trim()) return false;
+        if (String(x.r[COL.MAIL]).trim() || /Doublon de la n°/.test(String(x.r[COL.NOTES]))) return false;
+        // Même intitulé mais deux entreprises connues et différentes : ce n'est pas la même candidature.
+        const bothKnown = !OfferDedup.isUnknownCompany(x.r[COL.COMPANY]) && !OfferDedup.isUnknownCompany(app.company);
+        if (bothKnown && !sameCompany(x.r[COL.COMPANY], app.company) && !sameCompany(x.r[COL.CONTACT_MAIL], app.to || app.from)) return false;
         if (!sameCompany(x.r[COL.COMPANY], app.company) && !sameCompany(x.r[COL.CONTACT_MAIL], app.to || app.from) && !sameJobTitle(x.r[COL.JOB], app.job)) return false;
         const d = toDate(x.r[COL.DATE]);
         return !d || Math.abs(d.getTime() - app.sentAt) <= 21 * DAY_MS;
@@ -972,7 +1012,7 @@ const CandidaturesSheetService = (() => {
     sheetTools: Object.freeze({
       open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),
       url: sheetUrl,
-      HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify, UNKNOWN_COMPANY
+      HEADERS, COL, STATUS, ensureColumns, writeFormulas, fixRowHeights, saveView, sameCompany, simplify, toDate, UNKNOWN_COMPANY
     }),
     // exposés pour les tests locaux
     _countryOf: countryOf,

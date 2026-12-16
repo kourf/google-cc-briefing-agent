@@ -52,6 +52,8 @@ const GmailService = (() => {
       let url = Utils.decodeHtmlEntities(m[1]).trim();
       const text = Utils.stripMarkup(m[2]);
       if (!/^https?:\/\//i.test(url) || !JOB_LINK_PATTERN.test(url)) continue;
+      // Boutons du site (« Voir ma candidature », « Vers le profil ») : ce ne sont pas des offres.
+      if (/\/(?:application|inscription|compte|connexion|login|profil)\//i.test(url.split('?')[0]) || /voir ma candidature|vers le profil|toutes les recommandations|afficher (?:toutes )?les offres/i.test(text)) continue;
       if (text.length < 6 || text.length > 140 || /désabonn|unsubscribe|voir toutes|see all|paramètres|settings|afficher plus/i.test(text)) continue;
       const linkedIn = url.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(\d+)/i);
       if (linkedIn) url = `https://www.linkedin.com/jobs/view/${linkedIn[1]}`;
@@ -563,6 +565,15 @@ const GmailService = (() => {
     const domain = Utils.extractSenderDomain(item.from);
     const promo = PROMO_GROUPS.find((p) => domain.includes(p) || senderKey.includes(p));
     if (promo) return `promo::${promo}`;
+    // Alertes emploi : plusieurs alertes ont le même objet (« 1 nouvelle offre d'emploi trouvée ») mais pas les mêmes
+    // offres. Elles ne sont regroupées que si leur texte est identique ; les offres en double sont triées plus loin.
+    if (EmailClassifier.isJobPlatform(item)) {
+      let text = '';
+      try {
+        text = item.msgObj.getPlainBody() || '';
+      } catch {}
+      return `${senderKey}::${Utils.normalizeSubject(item.subject)}::${text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').slice(0, 1500)}`;
+    }
     return `${senderKey}::${Utils.normalizeSubject(item.subject).split(' ').slice(0, 5).join(' ')}`;
   };
 

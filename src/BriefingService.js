@@ -65,13 +65,8 @@ const BriefingService = (() => {
    * @returns {{items: Array<Object>, extraCount: number}}
    */
   const rankJobOffers = (rawOffers) => {
-    const seen = new Set();
-    const unique = rawOffers.filter((o) => {
-      const key = `${o.title}|${o.company}`.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    // La même offre reçue par plusieurs sites d'emploi n'est affichée qu'une fois.
+    const unique = OfferDedup.unique(rawOffers);
     const ranked = unique
       .map((o, idx) => Object.assign({}, o, scoreJobOffer(o), { order: idx }))
       .sort((a, b) => b.score - a.score || a.order - b.order);

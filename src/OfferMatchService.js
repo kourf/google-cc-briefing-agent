@@ -16,7 +16,7 @@
  * En-tête de la lettre : CANDIDATE_NAME, CANDIDATE_PHONE (CANDIDATE_PHONE_FR pour la France), CANDIDATE_EMAIL.
  */
 
-/* global Config, Utils, GeminiService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
+/* global OfferDedup, Config, Utils, GeminiService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
 
 const OfferMatchService = (() => {
   const INBOX_KEY = 'OFFERS_INBOX';
@@ -82,7 +82,9 @@ const OfferMatchService = (() => {
   /** Sites d'emploi dont les alertes sont déjà filtrées par région (offres sans ville gardées). */
   const JOB_SITES = /jobup|jobs\.ch|jobscout|indeed|linkedin|jobteaser|monster|hellowork|apec|francetravail|welcometothejungle/i;
 
-  const keyOf = (offer) => shortUrl(offer.url) || `${plain(offer.title)}|${plain(offer.company)}`;
+  const keyOf = (offer) => OfferDedup.keyOf(offer);
+  /** Ancienne clé (avant le 16/12/2026) : évite de réexaminer des offres déjà vues. */
+  const oldKeyOf = (offer) => (OfferDedup.hasDirectLink(offer.url) ? shortUrl(offer.url) : '');
   const hash = (text) => Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, text)).slice(0, 12);
 
   /**
@@ -102,7 +104,16 @@ const OfferMatchService = (() => {
       const zone = zoneOf(o) || (unknownPlace ? 'inconnue' : null);
       if (!zone) return;
       const key = keyOf(o);
-      if (keys.has(key) || seen.has(hash(key))) return;
+      const oldKey = oldKeyOf(o);
+      if (keys.has(key) || seen.has(hash(key)) || (oldKey && (keys.has(oldKey) || seen.has(hash(oldKey))))) return;
+      // La même offre reçue par un autre site d'emploi : une seule est gardée, si possible avec son lien direct.
+      const twin = inbox.find((x) => OfferDedup.compare(x, o) === 'same');
+      if (twin) {
+        if (!OfferDedup.hasDirectLink(twin.url) && OfferDedup.hasDirectLink(o.url)) twin.url = shortUrl(o.url);
+        if (!twin.company && o.company) twin.company = Utils.sanitizeText(o.company).slice(0, 80);
+        if (!twin.location && o.location) twin.location = Utils.sanitizeText(o.location).slice(0, 60);
+        return;
+      }
       keys.add(key);
       inbox.push({
         key,
@@ -398,7 +409,7 @@ const OfferMatchService = (() => {
     if (due.length === 0) return { checked: 0, expired: 0, completed: 0 };
 
     const pages = fetchPages(due.map((x) => ({ url: linkOf(x.r) })));
-    const unknownCo = (c) => !String(c || '').trim() || T().UNKNOWN_COMPANY.test(String(c));
+    const unknownCo = (c) => OfferDedup.isUnknownCompany(c);
     const vagueCity = (c) => !String(c || '').trim() || /à vérifier|a verifier/i.test(String(c));
     let expired = 0;
     let completed = 0;
@@ -585,6 +596,88 @@ const OfferMatchService = (() => {
    * Analyse les offres en attente et ajoute les meilleures au tableau (statut « Proposée »).
    * @returns {{scored: number, added: number, postponed?: number}|null}
    */
+  // ---------------------------------------------------------------------------
+  // Doublons : la même offre reçue par plusieurs sites d'emploi (demande du 16/12/2026)
+  // ---------------------------------------------------------------------------
+
+  const DUPLICATE_NOTE = /Doublon de la n°/;
+  /** Au-delà, le même poste republié est une nouvelle occasion : il est proposé, avec un avertissement. */
+  const REPOST_DAYS = 60;
+
+  const asOffer = (r) => {
+    const { COL } = T();
+    return { title: String(r[COL.JOB]), company: String(r[COL.COMPANY]), location: String(r[COL.CITY]), url: String(r[COL.LINK]) };
+  };
+  const rowDate = (r) => {
+    const { COL } = T();
+    const proposed = String(r[COL.NOTES]).match(/Proposée le (\d{1,2}\/\d{1,2})/);
+    return T().toDate(r[COL.DATE]) || (proposed ? T().toDate(proposed[1]) : null);
+  };
+
+  /** Ligne du tableau qui correspond à une offre : « same » (la même), « maybe » (ressemblante) ou « none ». */
+  const findTwin = (rows, offer) => {
+    const { COL } = T();
+    let maybe = null;
+    for (const row of rows) {
+      if (DUPLICATE_NOTE.test(String(row.r[COL.NOTES]))) continue;
+      const kind = OfferDedup.compare(asOffer(row.r), offer);
+      if (kind === 'different') continue;
+      const id = OfferDedup.offerId(offer.url);
+      const sameLink = Boolean(id) && id === OfferDedup.offerId(row.r[COL.LINK]);
+      const date = rowDate(row.r);
+      const old = date && Date.now() - date.getTime() > REPOST_DAYS * DAY_MS;
+      if (kind === 'same' && (sameLink || !old)) return { kind: 'same', row };
+      maybe = maybe || row;
+    }
+    return maybe ? { kind: 'maybe', row: maybe } : { kind: 'none', row: null };
+  };
+
+  const lookalikeNote = (row) => {
+    const { COL } = T();
+    return `Attention, ressemble à la n°${row.r[COL.NUM]} (${String(row.r[COL.STATUS]).trim() || 'sans statut'}) : vérifiez que ce n’est pas la même offre avant de postuler.`;
+  };
+
+  /** La ligne gardée n'avait qu'un lien vers le mail : elle reçoit le vrai lien de l'offre. */
+  const improveLink = (sheet, row, url) => {
+    const { COL } = T();
+    if (!OfferDedup.hasDirectLink(url) || OfferDedup.hasDirectLink(row.r[COL.LINK])) return;
+    sheet.getRange(row.line, COL.LINK + 1).setValue(url);
+    row.r[COL.LINK] = url;
+  };
+
+  /**
+   * Doublons déjà présents dans le tableau : la ligne « Proposée » la plus récente passe en « Expirée » avec une note.
+   * Aucune ligne n'est supprimée, et une ligne où l'utilisateur a agi (Go, Postulé…) n'est jamais touchée.
+   * @returns {{folded: number}|null}
+   */
+  const foldDuplicates = () => {
+    const sheet = T().open();
+    if (!sheet) return null;
+    const { COL, STATUS } = T();
+    const rows = readRows(sheet);
+    const statusOf = (x) => String(x.r[COL.STATUS]).trim();
+    const ended = [STATUS.EXPIRED, STATUS.DROPPED, STATUS.REFUSED];
+    let folded = 0;
+    rows.forEach((x) => {
+      if (statusOf(x) !== STATUS.PROPOSED || DUPLICATE_NOTE.test(String(x.r[COL.NOTES]))) return;
+      const others = rows.filter((y) => y !== x && ended.indexOf(statusOf(y)) < 0 && (y.line < x.line || statusOf(y) !== STATUS.PROPOSED));
+      const match = findTwin(others, asOffer(x.r));
+      if (match.kind !== 'same') return;
+      improveLink(sheet, match.row, String(x.r[COL.LINK]).trim());
+      const notes = String(x.r[COL.NOTES]).trim();
+      const note = `${notes ? `${notes}\n` : ''}Doublon de la n°${match.row.r[COL.NUM]} (${statusOf(match.row)}), repéré le ${today()} : ne pas postuler deux fois.`;
+      sheet.getRange(x.line, COL.STATUS + 1).setValue(STATUS.EXPIRED);
+      sheet.getRange(x.line, COL.NEXT + 1).setValue('');
+      sheet.getRange(x.line, COL.NOTES + 1).setValue(note);
+      x.r[COL.STATUS] = STATUS.EXPIRED;
+      x.r[COL.NOTES] = note;
+      folded++;
+      console.log(`Doublon rangé : n°${x.r[COL.NUM]} = n°${match.row.r[COL.NUM]} (${String(x.r[COL.JOB]).trim()}).`);
+    });
+    if (folded > 0) T().saveView(sheet);
+    return { folded };
+  };
+
   const propose = () => {
     const sheet = T().open();
     if (!sheet) return null;
@@ -595,13 +688,14 @@ const OfferMatchService = (() => {
 
     const batch = inbox.slice(0, PER_RUN);
     const rows = readRows(sheet);
-    // Même offre publiée sur deux sites (LinkedIn et jobup…) : même intitulé précis et entreprise inconnue d'un côté.
-    const unknownCo = (c) => !String(c || '').trim() || T().UNKNOWN_COMPANY.test(String(c));
-    const sameLongTitle = (a, b) => plain(a).length >= 25 && plain(a) === plain(b);
-    const already = (o) =>
-      rows.some((x) => (o.url && String(x.r[COL.LINK]).trim() === o.url) ||
-        (o.company && T().sameCompany(x.r[COL.COMPANY], o.company) && plain(x.r[COL.JOB]) === plain(o.title)) ||
-        (sameLongTitle(x.r[COL.JOB], o.title) && (unknownCo(x.r[COL.COMPANY]) || unknownCo(o.company))));
+    // Même offre publiée sur plusieurs sites (LinkedIn, jobup…) : règle unique dans OfferDedup.
+    const already = (o) => {
+      const match = findTwin(rows, o);
+      if (match.kind !== 'same') return false;
+      improveLink(sheet, match.row, o.url);
+      console.log(`Offre en double, non ajoutée : ${o.title} — déjà dans le tableau (n°${match.row.r[COL.NUM]}).`);
+      return true;
+    };
     const fresh = batch.filter((o) => !already(o));
     const done = (list) => {
       const seen = readJson(SEEN_KEY, []);
@@ -666,6 +760,15 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
         console.log(`Offre écartée (${a.note}/10) : ${o.title} — ${o.company || 'entreprise inconnue'}. ${a.verdict}`);
         return;
       }
+      // L'entreprise et la ville sont maintenant connues (page de l'offre) : dernier contrôle des doublons.
+      const pending = toAppend.map((r) => ({ r, line: 0 }));
+      const match = findTwin(rows.concat(pending), o);
+      if (match.kind === 'same') {
+        if (match.row.line > 0) improveLink(sheet, match.row, o.url);
+        else if (!OfferDedup.hasDirectLink(match.row.r[COL.LINK]) && OfferDedup.hasDirectLink(o.url)) match.row.r[COL.LINK] = o.url;
+        console.log(`Offre en double, non ajoutée : ${o.title} — déjà dans le tableau (n°${match.row.r[COL.NUM]}).`);
+        return;
+      }
       const out = new Array(HEADERS.length).fill('');
       out[COL.NUM] = nextNum++;
       out[COL.COMPANY] = o.company || '(à préciser)';
@@ -678,7 +781,7 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
       out[COL.CONTACT_MAIL] = (a.contact && a.contact.email) || '';
       out[COL.STATUS] = STATUS.PROPOSED;
       out[COL.NEXT] = 'Lire l’analyse. Si l’offre vous plaît : mettre « Go » dans Statut (je prépare la lettre dans vos brouillons Gmail).';
-      out[COL.NOTES] = `Proposée le ${today()} par l’assistant. ${a.verdict} Adresse à mettre sur la candidature : ${addressFor(out[COL.CITY]).label}.`;
+      out[COL.NOTES] = `Proposée le ${today()} par l’assistant. ${a.verdict} Adresse à mettre sur la candidature : ${addressFor(out[COL.CITY]).label}.${match.kind === 'maybe' ? ` ${lookalikeNote(match.row)}` : ''}`;
       out[COL.DETAIL] = a.competencesRequises.length > 0 ? `Compétences demandées : ${a.competencesRequises.join(', ')}` : '';
       out[COL.ORIGIN] = 'Offre proposée (IA)';
       out[COL.SCORE] = a.note;
@@ -899,13 +1002,20 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
     } catch (error) {
       console.warn(`Surveillance des offres : ${error.message}`);
     }
-    return { proposed, learning, letters, cv, interviews, checks };
+    let duplicates = null;
+    try {
+      duplicates = foldDuplicates();
+    } catch (error) {
+      console.warn(`Doublons du tableau : ${error.message}`);
+    }
+    return { proposed, learning, letters, cv, interviews, checks, duplicates };
   };
 
   return {
     remember,
     propose,
     checkProposals,
+    foldDuplicates,
     learnFromLetters,
     prepareLetters,
     prepareInterviews,
