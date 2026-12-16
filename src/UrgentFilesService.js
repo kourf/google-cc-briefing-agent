@@ -18,13 +18,17 @@ const UrgentFilesService = (() => {
   /** Préfixe des entrées de mémoire (une propriété du script par dossier). */
   const CACHE_PREFIX = 'URGENT_FILE::';
   /** Version des consignes d'analyse : la changer force une nouvelle analyse de tous les dossiers. */
-  const ANALYSIS_VERSION = 10;
+  const ANALYSIS_VERSION = 11;
   /** Un dossier reste marqué « Nouveau » pendant ce délai après l'arrivée d'un nouveau mail. */
   const NEW_BADGE_MS = 20 * 3600 * 1000;
   /** Au premier suivi (sans mémoire), un dossier est « Nouveau » si son dernier mail date de moins de 36 h. */
   const FIRST_RUN_NEW_MS = 36 * 3600 * 1000;
   /** Échéance à 7 jours ou moins : le dossier passe en « Urgent ». */
   const URGENT_DAYS = 7;
+  /** Un dossier réglé reste affiché ce nombre de jours, puis il est seulement cité en une ligne. */
+  const SETTLED_VISIBLE_DAYS = 7;
+  /** Sans nouvelle depuis ce nombre de jours, une demande de paiement est à vérifier avant de payer. */
+  const OLD_NEWS_DAYS = 45;
 
   /** Présentation de chaque niveau d'alerte (ordre = priorité d'affichage). */
   const LEVELS = Object.freeze({
@@ -372,6 +376,9 @@ const UrgentFilesService = (() => {
         for (const d of dossiers) {
           const a = analyses[d.key];
           if (!a) continue;
+          // Compte clôturé sans relance depuis : aucun mail à préparer, même si l'IA en propose un.
+          const raw = toAnalyze.find((s) => s.file.key === d.key).file;
+          if (raw.closure || a.niveau === 'regle') a.brouillon = null;
           // Vos notes de suivi comptent comme source : « virement payé » écrit dans une note est un fait.
           const source = d.messages
             .map((m) => `${m.objet} ${m.texte} ${(m.telephonesDuMail || []).join(' ')} ${(m.emailsDuMail || []).join(' ')}`)
@@ -395,7 +402,7 @@ const UrgentFilesService = (() => {
     }
 
     // 3. Fusion, mise à jour de la mémoire et calcul des alertes.
-    const files = states.map(({ file, cache, notes }) => {
+    const enriched = states.map(({ file, cache, notes }) => {
       const fresh = analyses[file.key] || null;
       let analysis = fresh || (cache && cache.analysis) || null;
       // Nouveau mail pas encore analysé (une simple mise à jour des consignes ne compte pas).
@@ -417,6 +424,8 @@ const UrgentFilesService = (() => {
       let draft = (cache && cache.draft) || null;
       let pendingDraft = (cache && cache.pendingDraft) || null;
       let draftJustSaved = false;
+      // Brouillon préparé plus tôt et devenu inutile : jamais supprimé d'office, mais signalé.
+      let obsoleteDraft = (cache && cache.obsoleteDraft) || null;
       if (fresh) {
         pendingDraft = null;
         if (fresh.brouillon) {
@@ -425,6 +434,7 @@ const UrgentFilesService = (() => {
           pendingDraft = saved.pending;
           draftJustSaved = Boolean(saved.draft);
         } else {
+          if (draft) obsoleteDraft = { id: draft.id, subject: draft.subject };
           draft = null; // plus de mail à envoyer : l'ancien brouillon éventuel reste dans Gmail, mais n'est plus proposé
         }
       } else if (allowAnalysis && pendingDraft && cache) {
@@ -433,6 +443,11 @@ const UrgentFilesService = (() => {
         pendingDraft = saved.pending;
         draftJustSaved = Boolean(saved.draft);
       }
+
+      // Depuis quand le dossier est-il réglé ? (sert à ne plus l'afficher au bout d'une semaine)
+      const wasSettled = Boolean(cache && cache.analysis && cache.analysis.niveau === 'regle');
+      let settledAt = (wasSettled && cache.settledAt) || 0;
+      if (fresh) settledAt = fresh.niveau === 'regle' ? settledAt || now : 0;
 
       if (fresh || draftJustSaved) {
         // La mémoire garde l'analyse sans le texte du brouillon (déjà dans Gmail), sauf s'il reste à créer.
@@ -447,7 +462,9 @@ const UrgentFilesService = (() => {
               analyzedAt: fresh ? now : cache.analyzedAt,
               analysis: stored,
               draft,
-              pendingDraft
+              pendingDraft,
+              obsoleteDraft,
+              settledAt
             })
           );
         } catch (error) {
@@ -455,14 +472,29 @@ const UrgentFilesService = (() => {
         }
       }
       // Affiché seulement s'il est toujours dans vos Brouillons (ni envoyé, ni supprimé).
-      const visibleDraft = draft && (draftJustSaved || findDraft(draft.id)) ? draft : null;
+      const closedButOpen = Boolean(file.closure) && (!analysis || analysis.niveau !== 'regle');
+      let visibleDraft = draft && (draftJustSaved || findDraft(draft.id)) ? draft : null;
+      if (closedButOpen && visibleDraft) {
+        obsoleteDraft = { id: visibleDraft.id, subject: visibleDraft.subject };
+        visibleDraft = null;
+      }
+      const uselessDraft = obsoleteDraft && !visibleDraft && findDraft(obsoleteDraft.id) ? obsoleteDraft : null;
 
       // « Nouveau » : le dernier mail a été vu récemment (ou, au premier suivi, reçu depuis moins de 36 h).
       const isNew = now - firstSeenAt < (currentMemory ? NEW_BADGE_MS : FIRST_RUN_NEW_MS);
-      const deadline = analysis ? describeDeadline(analysis.echeance) : null;
+      const deadline = analysis && !closedButOpen ? describeDeadline(analysis.echeance) : null;
       let level = analysis ? analysis.niveau : 'a_surveiller';
       if (deadline && level !== 'regle' && deadline.days <= URGENT_DAYS) level = 'urgent';
       if (!analysis && file.unread > 0) level = 'urgent';
+      // Avertissements calculés par le programme (indépendants de l'IA).
+      let warning = '';
+      const silentDays = file.lastDate ? Utils.dayNumber(new Date()) - Utils.dayNumber(file.lastDate) : 0;
+      if (closedButOpen) {
+        level = 'a_surveiller';
+        warning = `Mail du ${file.closure.date} : « ${file.closure.subject} », sans relance depuis. Ne payez rien avant d’avoir vérifié avec l’organisme.`;
+      } else if (level === 'urgent' && silentDays > OLD_NEWS_DAYS && notes.length === 0 && !(deadline && deadline.days >= 0)) {
+        warning = `Aucune nouvelle depuis ${silentDays} jours : vérifiez que c’est toujours d’actualité avant de payer.`;
+      }
       const style = LEVELS[level] || LEVELS.a_surveiller;
 
       const view = Object.assign({}, file, {
@@ -472,8 +504,12 @@ const UrgentFilesService = (() => {
         levelStyle: style,
         isNew,
         stale,
+        warning,
+        uselessDraft: uselessDraft ? uselessDraft.subject : '',
+        hidden: level === 'regle' && !isNew && settledAt > 0 && now - settledAt > SETTLED_VISIBLE_DAYS * 24 * 3600 * 1000,
         etat: analysis ? analysis.etat : '',
-        prochaineAction: !analysis ? ''
+        prochaineAction: closedButOpen ? 'Demander à l’organisme une confirmation écrite que plus rien n’est dû.'
+          : !analysis ? ''
           : (deadline ? withoutDeadline(analysis.prochaineAction, analysis.echeance) : analysis.prochaineAction),
         montant: analysis ? analysis.montant : '',
         changement: isNew && analysis ? analysis.changement : '',
@@ -487,12 +523,16 @@ const UrgentFilesService = (() => {
               taken: Boolean(fresh) || Boolean(cache && cache.fingerprint === file.fingerprint)
             }
           : null,
-        help: level === 'regle' ? null : buildHelp(analysis, OfficialContacts.forKey(file.key), visibleDraft)
+        help: level === 'regle' ? null : buildHelp(closedButOpen && analysis ? Object.assign({}, analysis, { etapes: [], aPreparer: [] }) : analysis, OfficialContacts.forKey(file.key), visibleDraft)
       });
       delete view.loadContext;
       delete view.lastDate;
       return view;
     });
+
+    // Réglés depuis plus d'une semaine : cités en une ligne, pour laisser la place aux vrais dossiers.
+    const settledNames = enriched.filter((f) => f.hidden).map((f) => f.sender);
+    const files = enriched.filter((f) => !f.hidden);
 
     // 4. Priorité : niveau d'alerte, puis échéance la plus proche, puis mail le plus récent.
     const order = (f) => (f.deadline ? f.deadline.days : 9999);
@@ -505,7 +545,7 @@ const UrgentFilesService = (() => {
       .filter((n) => now - n.date.getTime() < UNMATCHED_NOTE_DAYS * 24 * 3600 * 1000)
       .map((n) => ({ day: noteDay(n.date), dossier: n.dossier }));
     if (unmatched.length > 0) console.log(`Notes de suivi sans dossier : ${unmatched.map((n) => n.dossier).join(', ')}`);
-    return Object.assign({}, urgent, { files, newCount, urgentCount, unmatchedNotes });
+    return Object.assign({}, urgent, { files, newCount, urgentCount, unmatchedNotes, settledNames });
   };
 
   return {

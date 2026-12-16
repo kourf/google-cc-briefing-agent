@@ -184,7 +184,7 @@
       </div>
       <? } ?>
       <div style="font-size: 12px; color: #6B7280; margin-bottom: 10px;">
-        <?= data.urgentFiles.total ?> mail<?= data.urgentFiles.total > 1 ? 's' : '' ?> rangé<?= data.urgentFiles.total > 1 ? 's' : '' ?> dans « <?= data.urgentFiles.label ?> », relus chaque matin (PDF joints compris). Quand un dossier est réglé, retirez ce libellé dans Gmail : il disparaîtra du briefing suivant.
+        <?= data.urgentFiles.total ?> mail<?= data.urgentFiles.total > 1 ? 's' : '' ?> rangé<?= data.urgentFiles.total > 1 ? 's' : '' ?> dans « <?= data.urgentFiles.label ?> », relus chaque matin (PDF joints compris). Un dossier réglé disparaît d’ici tout seul au bout d’une semaine.
         <br>Des nouvelles d’un dossier (appel, virement, rendez-vous) ? Envoyez-vous un e-mail avec pour objet « Suivi : Huissier » (ou Qonto, Urssaf, Impôts…) et racontez ce que vous avez fait dans le texte.
       </div>
       <? if (data.urgentFiles.unmatchedNotes && data.urgentFiles.unmatchedNotes.length > 0) { ?>
@@ -208,6 +208,9 @@
         <? if (file.changement) { ?>
         <div style="font-size: 12.5px; color: #5B21B6; margin-top: 4px;"><strong>Ce qui a changé :</strong> <?= file.changement ?></div>
         <? } ?>
+        <? if (file.warning) { ?>
+        <div style="font-size: 12.5px; color: #92400E; margin-top: 4px; padding: 4px 8px; background-color: #FFFBEB; border: 1px solid #FDE68A; border-radius: 4px;"><strong>À vérifier :</strong> <?= file.warning ?></div>
+        <? } ?>
         <? if (file.etat) { ?>
         <div style="font-size: 12.5px; color: #374151; margin-top: 4px;"><strong>Où on en est :</strong> <?= file.etat ?><? if (file.montant) { ?> <span style="white-space: nowrap;">(reste dû : <strong><?= file.montant ?></strong>)</span><? } ?></div>
         <? } else { ?>
@@ -215,6 +218,9 @@
         <? } ?>
         <? if (file.prochaineAction) { ?>
         <div style="font-size: 12.5px; color: #111827; margin-top: 4px;"><strong>À faire :</strong> <?= file.prochaineAction ?><? if (file.deadline) { ?> <span style="font-weight: 700; color: <?= file.deadline.days <= 7 ? '#B91C1C' : '#B45309' ?>; white-space: nowrap;">avant le <?= file.deadline.formatted ?> (<?= file.deadline.label ?>)</span><? } ?></div>
+        <? } ?>
+        <? if (file.uselessDraft) { ?>
+        <div style="font-size: 12.5px; color: #991B1B; margin-top: 4px;"><strong>N’envoyez pas</strong> l’ancien brouillon « <?= file.uselessDraft ?> » : il n’est plus utile, vous pouvez le supprimer dans Gmail &gt; Brouillons.</div>
         <? } ?>
         <? if (file.stale) { ?>
         <div style="font-size: 11.5px; color: #9CA3AF; margin-top: 4px;">Un nouveau mail est arrivé mais n’a pas encore pu être analysé : ouvrez « Détails ».</div>
@@ -262,6 +268,9 @@
           <a href="<?= file.webUrl ?>" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 3px 8px; background-color: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; border-radius: 4px; text-decoration: none; font-size: 11.5px; font-weight: 600; white-space: nowrap;">Détails du dernier mail</a>
         </div>
       </div>
+      <? } ?>
+      <? if (data.urgentFiles.settledNames && data.urgentFiles.settledNames.length > 0) { ?>
+      <div style="font-size: 12px; color: #047857; margin-bottom: 4px;">Déjà réglé, rien à faire : <?= data.urgentFiles.settledNames.join(', ') ?>.</div>
       <? } ?>
       <? if (data.urgentFiles.extraCount > 0) { ?>
       <div style="font-size: 12.5px; color: #6B7280;">et <?= data.urgentFiles.extraCount ?> autre(s) dossier(s)</div>

@@ -767,7 +767,7 @@ const BriefingService = (() => {
     if (data.urgentFiles && data.urgentFiles.files.length > 0) {
       lines.push('=== DOSSIERS URGENTS EN COURS ===');
       if (data.urgentFiles.newCount > 0) lines.push(`${data.urgentFiles.newCount} dossier(s) ont bougé depuis le dernier briefing.`);
-      lines.push(`${data.urgentFiles.total} mail(s) rangé(s) dans « ${data.urgentFiles.label} ». Quand un dossier est réglé, retirez ce libellé dans Gmail.`);
+      lines.push(`${data.urgentFiles.total} mail(s) rangé(s) dans « ${data.urgentFiles.label} ». Un dossier réglé disparaît d’ici tout seul au bout d’une semaine.`);
       lines.push('Des nouvelles d’un dossier ? Envoyez-vous un e-mail avec pour objet « Suivi : Huissier » (ou Qonto, Urssaf, Impôts…) et racontez ce que vous avez fait.');
       for (const n of data.urgentFiles.unmatchedNotes || []) {
         lines.push(`Votre note « Suivi : ${n.dossier} » du ${n.day} ne correspond à aucun dossier : renvoyez-la avec le nom de l’organisme dans l’objet.`);
@@ -779,6 +779,8 @@ const BriefingService = (() => {
           lines.push(`  Votre note du ${f.lastNote.day} : « ${f.lastNote.text} » — ${f.lastNote.taken ? 'prise en compte.' : 'sera prise en compte à la prochaine analyse (toutes les 2 heures).'}`);
         }
         if (f.changement) lines.push(`  Ce qui a changé : ${f.changement}`);
+        if (f.warning) lines.push(`  À vérifier : ${f.warning}`);
+        if (f.uselessDraft) lines.push(`  N’envoyez pas l’ancien brouillon « ${f.uselessDraft} » : il n’est plus utile.`);
         if (f.etat) lines.push(`  Où on en est : ${f.etat}${f.montant ? ` (reste dû : ${f.montant})` : ''}`);
         else lines.push(`  « ${f.subject} »`);
         if (f.prochaineAction) {
@@ -812,6 +814,7 @@ const BriefingService = (() => {
         }
         lines.push(`  Détails : ${f.webUrl}`);
       }
+      if ((data.urgentFiles.settledNames || []).length > 0) lines.push(`Déjà réglé, rien à faire : ${data.urgentFiles.settledNames.join(', ')}.`);
       if (data.urgentFiles.extraCount > 0) lines.push(`• et ${data.urgentFiles.extraCount} autre(s) dossier(s)`);
       lines.push('');
     }

@@ -326,6 +326,17 @@ const GmailService = (() => {
   /** Mots trop courants pour reconnaître un organisme dans un relevé bancaire. */
   const GENERIC_NAME_WORDS = /^(?:cabinet|service|services|client|clients|france|groupe|contact|noreply|notification|notifications|banque|huissier|huissiers|justice|recouvrement|avocat|avocats|commissaire|support|compte|equipe|bonjour|direction|centre|public|publique|national|nationale|agence|etude|etudes|office|societe)$/;
   const LINK_MAX_PER_FILE = 3;
+  /** Mails de fin de dossier (compte clôturé, contrat résilié…) : cherchés plus loin, et comptés à part. */
+  const CLOSURE_MAX_PER_FILE = 2;
+  const CLOSURE_WINDOW_DAYS = 180;
+  const CLOSURE_QUERY = '(clôture OR clôturé OR clôturée OR cloture OR fermeture OR fermé OR résiliation OR résilié OR mainlevée OR annulation OR annulé OR soldé OR dégrèvement)';
+  /** Mêmes mots, sur un objet sans accents. */
+  const CLOSURE_SUBJECT = /clotur|\bferme(?:e|ture)?\b|resili|mainlevee|annul|\bsoldee?\b|degrevement/;
+  /** Fin CONFIRMÉE (« Votre compte … est clôturé »), et non annoncée (« sera clôturé », « demande de clôture »). */
+  const CLOSURE_CONFIRMED = /\b(?:compte|contrat|abonnement)\b.{0,80}\b(?:est|a ete)\s+(?:(?:bien|desormais|maintenant|definitivement)\s+)*(?:cloture|ferme|resilie)\b/;
+  const CLOSURE_NOT_YET = /\b(?:si|lorsque|quand|avant que|pas)\b/;
+  /** Une somme est encore réclamée : la fin du compte ne suffit pas à dire que tout est terminé. */
+  const CLAIM_PATTERN = /relance|impaye|mise en demeure|regularis|recouvrement|dernier rappel|reste(?:nt)? du|solde (?:debiteur|insuffisant|negatif)/;
   /** Messageries personnelles : le domaine ne désigne pas un organisme. */
   const WEBMAIL_DOMAINS = /^(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|icloud|me|orange|wanadoo|free|sfr|laposte|gmx|bluewin|proton|protonmail)\./;
 
@@ -340,8 +351,11 @@ const GmailService = (() => {
 
   /**
    * Rattache aux dossiers les mails qui prouvent qu'une étape est faite, même hors libellé :
-   * 1) confirmation ou reçu venus du même organisme (objet du mail) ;
-   * 2) mail de banque (virement, paiement) qui cite le nom de l'organisme.
+   * 1) fin du dossier annoncée par l'organisme (compte clôturé, contrat résilié…), jusqu'à 180 jours ;
+   * 2) confirmation ou reçu venus du même organisme, depuis le dernier mail rangé (21 jours au moins) ;
+   * 3) mail de banque (virement, paiement) qui cite le nom de l'organisme.
+   * Sans le point 1, un dossier restait « Urgent » sur la foi de vieilles relances alors que le compte
+   * était fermé.
    * Le dossier change alors d'empreinte : l'IA le relit et le met à jour (« réglé », prochaine étape…).
    *
    * @param {Map<string, Object>} byOrganisation Dossiers en cours (modifiés sur place).
@@ -366,19 +380,37 @@ const GmailService = (() => {
     };
     byOrganisation.forEach((entry) => {
       let linked = 0;
-      const add = (thread, msgs) => {
-        if (linked >= LINK_MAX_PER_FILE || knownThreadIds.has(thread.getId())) return;
+      // Repère fixe : date du dernier mail rangé par le libellé (avant tout rattachement).
+      const labelledAt = entry.lastDate ? entry.lastDate.getTime() : Date.now();
+      const add = (thread, msgs, max) => {
+        if (linked >= (max || LINK_MAX_PER_FILE) || knownThreadIds.has(thread.getId())) return;
         knownThreadIds.add(thread.getId());
         msgs.forEach((m) => entry.messages.push(m));
         entry.count += 1;
         entry.linkedProofs = (entry.linkedProofs || 0) + 1;
         linked++;
         const d = thread.getLastMessageDate();
-        if (d && (!entry.lastDate || d.getTime() > entry.lastDate.getTime())) entry.lastDate = d;
+        if (d && (!entry.lastDate || d.getTime() > entry.lastDate.getTime())) {
+          // « Détails du dernier mail » doit ouvrir ce mail-là, pas l'ancienne relance.
+          entry.lastDate = d;
+          entry.threadId = thread.getId();
+          entry.subject = Utils.sanitizeText(thread.getFirstMessageSubject() || entry.subject);
+        }
       };
       if (/\./.test(entry.key) && !WEBMAIL_DOMAINS.test(entry.key)) {
         try {
-          const threads = GmailApp.search(`from:${entry.key} newer_than:21d`, 0, 6)
+          const closures = GmailApp.search(`from:${entry.key} newer_than:${CLOSURE_WINDOW_DAYS}d subject:${CLOSURE_QUERY}`, 0, 6)
+            .filter((t) => !knownThreadIds.has(t.getId()) && CLOSURE_SUBJECT.test(plainText(t.getFirstMessageSubject())))
+            .slice(0, CLOSURE_MAX_PER_FILE);
+          if (closures.length > 0) GmailApp.getMessagesForThreads(closures).forEach((msgs, i) => add(closures[i], msgs, CLOSURE_MAX_PER_FILE));
+        } catch (error) {
+          console.warn(`Dossiers urgents : recherche d'une clôture de ${entry.key} impossible — ${error.message}`);
+        }
+        linked = 0; // les mails de clôture ne prennent pas la place des preuves de paiement
+        try {
+          // Une preuve reste valable tant qu'aucun mail plus récent n'est rangé dans le dossier.
+          const days = Math.min(CLOSURE_WINDOW_DAYS, Math.max(21, Math.ceil((Date.now() - labelledAt) / 86400000) + 1));
+          const threads = GmailApp.search(`from:${entry.key} newer_than:${days}d`, 0, 15)
             .filter((t) => !knownThreadIds.has(t.getId()) && PROOF_PATTERN.test(t.getFirstMessageSubject() || ''));
           if (threads.length > 0) GmailApp.getMessagesForThreads(threads).forEach((msgs, i) => add(threads[i], msgs));
         } catch (error) {
@@ -391,6 +423,37 @@ const GmailService = (() => {
         if (names.some((n) => new RegExp(`(^|[^a-z0-9])${n}([^a-z0-9]|$)`).test(b.text))) add(b.thread, b.msgs);
       });
     });
+  };
+
+  /**
+   * Fin de compte, de contrat ou d'abonnement confirmée par l'organisme et jamais suivie d'une relance.
+   * Contrôle fait par le programme lui-même : il ne dépend pas de l'IA.
+   *
+   * @param {Array<GoogleAppsScript.Gmail.GmailMessage>} chronological Du plus ancien au plus récent.
+   * @param {Array<string>} own Adresses de l'utilisateur.
+   * @returns {{date: string, subject: string}|null}
+   */
+  const findConfirmedClosure = (chronological, own) => {
+    for (let i = chronological.length - 1; i >= 0; i--) {
+      const m = chronological[i];
+      if (own.includes(senderAddress(m.getFrom()))) continue;
+      const subject = plainText(m.getSubject());
+      const closed = CLOSURE_CONFIRMED.test(subject) && !CLOSURE_NOT_YET.test(subject);
+      if (!closed) {
+        if (CLAIM_PATTERN.test(subject)) return null; // relance plus récente que la clôture
+        continue;
+      }
+      let body = '';
+      try {
+        body = plainText(m.getPlainBody()).replace(/\s+/g, ' ');
+      } catch {}
+      if (CLAIM_PATTERN.test(body)) return null;
+      return {
+        date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+        subject: Utils.sanitizeText(m.getSubject() || '')
+      };
+    }
+    return null;
   };
 
   /**
@@ -457,6 +520,7 @@ const GmailService = (() => {
           unread: e.unread,
           subject: e.subject,
           linkedProofs: e.linkedProofs || 0,
+          closure: findConfirmedClosure(chronological, own),
           lastDate: e.lastDate,
           lastDateFormatted: Utilities.formatDate(e.lastDate, tz, 'dd/MM/yyyy'),
           ageLabel: ageLabel(e.lastDate),
@@ -605,6 +669,7 @@ const GmailService = (() => {
     OWN_REPORT_SUBJECT,
     // exposés pour les tests locaux
     _linkProofMails: linkProofMails,
+    _findConfirmedClosure: findConfirmedClosure,
     _nameTokens: nameTokens
   };
 })();
