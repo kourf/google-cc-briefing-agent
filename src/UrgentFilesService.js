@@ -18,7 +18,7 @@ const UrgentFilesService = (() => {
   /** Préfixe des entrées de mémoire (une propriété du script par dossier). */
   const CACHE_PREFIX = 'URGENT_FILE::';
   /** Version des consignes d'analyse : la changer force une nouvelle analyse de tous les dossiers. */
-  const ANALYSIS_VERSION = 14;
+  const ANALYSIS_VERSION = 15;
   /** Un dossier reste marqué « Nouveau » pendant ce délai après l'arrivée d'un nouveau mail. */
   const NEW_BADGE_MS = 20 * 3600 * 1000;
   /** Au premier suivi (sans mémoire), un dossier est « Nouveau » si son dernier mail date de moins de 36 h. */
@@ -223,6 +223,28 @@ const UrgentFilesService = (() => {
     const yours = monthlyAmounts([lastSent ? lastSent.text() : ''].concat(notes.map((n) => n.note)).join(' . '));
     const wrong = yours.length > 0 ? monthlyAmounts(letter.corps).filter((a) => !yours.includes(a)) : [];
     return wrong.length > 0 ? `mensualité de ${wrong.join(', ')} € différente de la vôtre (${yours.join(', ')} €)` : '';
+  };
+
+  /**
+   * L'action proposée demande-t-elle un paiement différent de ce que vous venez d'écrire à l'organisme ?
+   * (ex. « virement de 150 € » alors que votre mail, encore sans réponse, propose 50 € par mois.)
+   *
+   * @param {Object|null} analysis
+   * @param {{time: number, isLast: boolean, text: function(): string}|null} lastSent
+   * @param {Array<{date: Date}>} notes
+   * @returns {boolean}
+   */
+  const contradictsLastSent = (analysis, lastSent, notes) => {
+    if (!analysis || analysis.niveau === 'regle' || !lastSent || !lastSent.isLast) return false;
+    if (Date.now() - lastSent.time > WAIT_AFTER_SENT_DAYS * 24 * 3600 * 1000) return false;
+    if (notes.some((n) => n.date.getTime() > lastSent.time)) return false;
+    const amounts = (text) => [...plain(text).replace(/\s+/g, ' ').matchAll(/(\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?) ?(?:€|euros?)/g)]
+      .map((m) => parseFloat(m[1].replace(/ /g, '').replace(',', '.')));
+    const asked = amounts([analysis.prochaineAction].concat(analysis.etapes || []).join(' . '));
+    if (asked.length === 0) return false;
+    const proposal = monthlyAmounts(lastSent.text());
+    const written = proposal.length > 0 ? proposal : amounts(lastSent.text());
+    return written.length > 0 && asked.some((a) => !written.includes(a));
   };
 
   /**
@@ -516,6 +538,20 @@ const UrgentFilesService = (() => {
       else firstSeenAt = lastTime || now;
 
       // Brouillon Gmail : préparé lors d'une nouvelle analyse, ou réessayé s'il n'avait pas pu être créé.
+      if (contradictsLastSent(analysis, file.lastSent, notes)) {
+        const chase = Utilities.formatDate(new Date(file.lastSent.time + WAIT_AFTER_SENT_DAYS * 24 * 3600 * 1000), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy');
+        console.log(`Dossier ${file.key} : action contraire à votre mail du ${file.lastSent.date}, remplacée par « attendre la réponse ».`);
+        analysis = Object.assign({}, analysis, {
+          niveau: 'en_attente',
+          echeance: '',
+          etat: `Vous avez écrit à cet organisme le ${file.lastSent.date} (« ${file.lastSent.subject} ») et vous attendez sa réponse. Les montants plus anciens ne sont peut-être plus à jour : ne payez rien avant cette réponse.`,
+          montant: '',
+          changement: '',
+          prochaineAction: `Attendre la réponse à votre mail du ${file.lastSent.date}. Sans réponse le ${chase}, relancez.`,
+          etapes: [],
+          aPreparer: []
+        });
+      }
       let draft = (cache && cache.draft) || null;
       let pendingDraft = (cache && cache.pendingDraft) || null;
       let draftJustSaved = false;

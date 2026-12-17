@@ -435,32 +435,29 @@ const GmailService = (() => {
 
   /** Nouveaux mails de l'organisme rangés hors du libellé « Urgent » : les plus récents seulement. */
   const FOLLOWING_MAX_PER_FILE = 4;
-  /** Courrier qui fait avancer un dossier (objet ou texte, sans accents). */
-  const SERIOUS_PATTERN = /regularis|mise en demeure|travail (?:dissimule|illegal)|penalite|majoration|sanction|poursuites|contentieux|saisie|huissier|commissaire de justice|reponse (?:de .{0,40})?a votre demande|sous \d+ jours|dans les \d+ (?:prochains )?jours/;
+  /** Courrier qui fait avancer un dossier. Tri fait par la recherche Gmail : ouvrir chaque mail prenait plus de 2 minutes. */
+  const SERIOUS_QUERY = '{régularisation régulariser régularisez "mise en demeure" "travail dissimulé" "travail illégal" pénalité pénalités majoration majorations sanction sanctions poursuites contentieux saisie huissier "commissaire de justice" "à votre demande"}';
   /** Mails automatiques sans rapport avec le fond du dossier. */
   const ROUTINE_SUBJECT = /mot de passe|webinaire|newsletter|lettre d.info|adresse e-?mail|code de (?:verification|securite|connexion)/;
   /** Autres organismes citant le même numéro de dossier (ex. le créancier qui écrit à l'huissier). */
   const SAME_REFERENCE_MAX = 2;
   /** Accusation ou sommation : à traiter avant tout le reste. */
-  const GRAVE_PATTERN = /travail (?:dissimule|illegal)|mise en demeure/;
+  const GRAVE_QUERY = '{"travail dissimulé" "travail illégal" "mise en demeure"}';
   const GRAVE_WINDOW_DAYS = 60;
 
-  const subjectAndBody = (m) => {
-    let body = '';
-    try {
-      body = m.getPlainBody() || '';
-    } catch {}
-    return plainText(`${m.getSubject() || ''} ${body}`).replace(/\s+/g, ' ');
-  };
-
   /**
-   * Numéros de dossier ou de compte écrits dans des mails (10 chiffres ou plus, zéros de tête ignorés).
+   * Numéros de dossier ou de compte écrits dans les 2 mails les plus récents (10 chiffres ou plus, zéros de tête ignorés).
    * Exclus : SIREN (9) et SIRET (14), communs à toutes les affaires de l'utilisateur, et les téléphones.
    */
   const fileReferences = (messages) => {
     const found = new Set();
-    messages.forEach((m) => {
-      (subjectAndBody(m).match(/(?<![\d+./])\d{10,20}(?![\d/])/g) || []).forEach((raw) => {
+    const latest = messages.slice().sort((a, b) => b.getDate().getTime() - a.getDate().getTime()).slice(0, 2); // ouvrir un mail est lent
+    latest.forEach((m) => {
+      let body = '';
+      try {
+        body = m.getPlainBody() || '';
+      } catch {}
+      (`${m.getSubject() || ''} ${body}`.match(/(?<![\d+./])\d{10,20}(?![\d/])/g) || []).forEach((raw) => {
         if (/^0[1-9]\d{8}$/.test(raw)) return; // téléphone
         const n = raw.replace(/^0+/, '');
         if (n.length >= 10 && n.length !== 14) found.add(n);
@@ -486,14 +483,20 @@ const GmailService = (() => {
       const select = (threads, accept, max) => {
         const fresh = threads.filter((t) => t.getLastMessageDate().getTime() > since && !ROUTINE_SUBJECT.test(plainText(t.getFirstMessageSubject())));
         if (fresh.length === 0) return [];
-        return GmailApp.getMessagesForThreads(fresh).map((msgs, i) => ({ thread: fresh[i], msgs })).filter((x) => accept(x.msgs)).slice(0, max);
+        return GmailApp.getMessagesForThreads(fresh).map((msgs, i) => ({ thread: fresh[i], msgs })).filter((x) => !accept || accept(x.msgs)).slice(0, max);
       };
       // Numéros lus avant tout ajout : ceux des mails rangés dans « Urgent » seulement.
-      const references = fileReferences(entry.messages.filter((m) => !own.includes(senderAddress(m.getFrom()))));
-      if (/\./.test(entry.key) && !WEBMAIL_DOMAINS.test(entry.key)) {
+      const external = entry.messages.filter((m) => !own.includes(senderAddress(m.getFrom())));
+      const references = fileReferences(external);
+      // Service public ou messagerie personnelle : seulement les adresses exactes du dossier (un même domaine y sert
+      // à des bureaux, et à des affaires, différents).
+      const shared = !/\./.test(entry.key) || /(?:^|\.)gouv\.fr$/.test(entry.key) || WEBMAIL_DOMAINS.test(entry.key);
+      const senders = shared ? [...new Set(external.map((m) => senderAddress(m.getFrom())).filter(Boolean))].slice(0, 5) : [entry.key];
+      if (senders.length > 0) {
+        const from = senders.length === 1 ? `from:${senders[0]}` : `from:(${senders.join(' OR ')})`;
         try {
-          const threads = GmailApp.search(`from:${entry.key} newer_than:${days}d`, 0, 25).filter((t) => !knownThreadIds.has(t.getId()));
-          select(threads, (msgs) => msgs.some((m) => SERIOUS_PATTERN.test(subjectAndBody(m))), FOLLOWING_MAX_PER_FILE).forEach(({ thread, msgs }) => {
+          const threads = GmailApp.search(`${from} newer_than:${days}d ${SERIOUS_QUERY}`, 0, 10).filter((t) => !knownThreadIds.has(t.getId()));
+          select(threads, null, FOLLOWING_MAX_PER_FILE).forEach(({ thread, msgs }) => {
             knownThreadIds.add(thread.getId());
             msgs.forEach((m) => entry.messages.push(m));
             entry.count += 1;
@@ -505,6 +508,8 @@ const GmailService = (() => {
               entry.subject = Utils.sanitizeText(thread.getFirstMessageSubject() || entry.subject);
             }
           });
+          const grave = GmailApp.search(`${from} newer_than:${GRAVE_WINDOW_DAYS}d ${GRAVE_QUERY}`, 0, 1);
+          if (grave.length > 0) entry.graveMail = GmailApp.getMessagesForThreads(grave)[0].filter((m) => !own.includes(senderAddress(m.getFrom()))).pop() || null;
         } catch (error) {
           console.warn(`Dossiers urgents : nouveaux mails de ${entry.key} illisibles — ${error.message}`);
         }
@@ -515,7 +520,7 @@ const GmailService = (() => {
         const fromOthers = (msgs) => msgs.every((m) => {
           const a = senderAddress(m.getFrom());
           return !own.includes(a) && organisationOf(a) !== entry.key;
-        }) && msgs.some((m) => references.some((r) => subjectAndBody(m).includes(r)));
+        });
         // Contexte seulement : « dernier mail » et le nombre de mails restent ceux de l'organisme du dossier.
         select(threads, fromOthers, SAME_REFERENCE_MAX).forEach(({ msgs }) => msgs.forEach((m) => entry.messages.push(m)));
       } catch (error) {
@@ -528,20 +533,16 @@ const GmailService = (() => {
    * Courrier grave récent resté sans réponse de votre part. Contrôle fait par le programme, sans l'IA.
    * @returns {{time: number, date: string, sender: string, subject: string}|null}
    */
-  const findGraveMail = (chronological, own) => {
-    for (let i = chronological.length - 1; i >= 0; i--) {
-      const m = chronological[i];
-      if (own.includes(senderAddress(m.getFrom()))) return null; // vous avez écrit depuis
-      if (Date.now() - m.getDate().getTime() > GRAVE_WINDOW_DAYS * 86400000) return null;
-      if (!GRAVE_PATTERN.test(subjectAndBody(m))) continue;
-      return {
-        time: m.getDate().getTime(),
-        date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
-        sender: Utils.cleanSenderName(m.getFrom()),
-        subject: Utils.sanitizeText(m.getSubject() || '')
-      };
-    }
-    return null;
+  const describeGraveMail = (m, chronological, own) => {
+    if (!m) return null;
+    const time = m.getDate().getTime();
+    if (chronological.some((x) => x.getDate().getTime() > time && own.includes(senderAddress(x.getFrom())))) return null; // vous avez écrit depuis
+    return {
+      time,
+      date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+      sender: Utils.cleanSenderName(m.getFrom()),
+      subject: Utils.sanitizeText(m.getSubject() || '')
+    };
   };
 
   /** Mails envoyés rattachés à un dossier : les plus récents seulement. */
@@ -677,6 +678,7 @@ const GmailService = (() => {
    * @returns {{label: string, total: number, files: Array<Object>, extraCount: number}|null}
    */
   const getUrgentFiles = () => {
+    const startedAt = Date.now();
     const labelName = Config.DEFAULTS.URGENT_LABEL;
     try {
       const label = GmailApp.getUserLabelByName(labelName);
@@ -740,7 +742,7 @@ const GmailService = (() => {
           linkedProofs: e.linkedProofs || 0,
           closure: findConfirmedClosure(chronological, own),
           lastSent: findLastSent(chronological, own),
-          grave: findGraveMail(chronological, own),
+          grave: describeGraveMail(e.graveMail, chronological, own),
           lastDate: e.lastDate,
           lastDateFormatted: Utilities.formatDate(e.lastDate, tz, 'dd/MM/yyyy'),
           ageLabel: ageLabel(e.lastDate),
@@ -751,7 +753,7 @@ const GmailService = (() => {
           loadContext: () => buildUrgentContext(chronological, own)
         };
       });
-      console.log(`Dossiers urgents : ${threads.length} fil(s), ${sorted.length} organisme(s).`);
+      console.log(`Dossiers urgents : ${threads.length} fil(s), ${sorted.length} organisme(s), lus en ${Math.round((Date.now() - startedAt) / 1000)} s.`);
       return { label: labelName, total: threads.length, files, extraCount: Math.max(0, sorted.length - max) };
     } catch (error) {
       console.warn(`Dossiers urgents illisibles : ${error.message}`);

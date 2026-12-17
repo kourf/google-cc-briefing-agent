@@ -312,6 +312,7 @@ function voirDossiersUrgents() {
         console.log(
           [
             `=== ${k.replace('URGENT_FILE::', '')} (version ${c.version}, niveau ${a.niveau}) ===`,
+            `Où on en est : ${a.etat || '-'} (montant : ${a.montant || '-'})`,
             `À faire : ${a.prochaineAction || '-'}`,
             `Contacts : ${JSON.stringify(a.contacts || [])}`,
             `Références : ${a.references || '-'}`,
