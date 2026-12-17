@@ -18,7 +18,7 @@ const UrgentFilesService = (() => {
   /** Préfixe des entrées de mémoire (une propriété du script par dossier). */
   const CACHE_PREFIX = 'URGENT_FILE::';
   /** Version des consignes d'analyse : la changer force une nouvelle analyse de tous les dossiers. */
-  const ANALYSIS_VERSION = 13;
+  const ANALYSIS_VERSION = 14;
   /** Un dossier reste marqué « Nouveau » pendant ce délai après l'arrivée d'un nouveau mail. */
   const NEW_BADGE_MS = 20 * 3600 * 1000;
   /** Au premier suivi (sans mémoire), un dossier est « Nouveau » si son dernier mail date de moins de 36 h. */
@@ -596,6 +596,11 @@ const UrgentFilesService = (() => {
         warning = doubt.warning;
       } else if (level === 'urgent' && silentDays > OLD_NEWS_DAYS && notes.length === 0 && !(deadline && deadline.days >= 0)) {
         warning = `Aucune nouvelle depuis ${silentDays} jours : vérifiez que c’est toujours d’actualité avant de payer.`;
+      }
+      // Courrier grave sans réponse (ni mail envoyé, ni note plus récente) : toujours « Urgent », quoi qu'en dise l'IA.
+      if (file.grave && !notes.some((n) => n.date.getTime() > file.grave.time)) {
+        level = 'urgent';
+        warning = [`Courrier sérieux de ${file.grave.sender} du ${file.grave.date} (« ${file.grave.subject} »), sans réponse trouvée dans Gmail. À traiter en premier. Déjà répondu ? Envoyez-vous une note « Suivi ».`, warning].filter(Boolean).join(' ');
       }
       const style = LEVELS[level] || LEVELS.a_surveiller;
 

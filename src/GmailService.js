@@ -330,7 +330,7 @@ const GmailService = (() => {
   /** Mails de banque récents qui parlent d'un virement ou d'un paiement envoyé. */
   const BANK_PROOF_QUERY = 'newer_than:14d (from:revolut.com OR from:societegenerale.fr OR from:paypal.fr OR from:paypal.com OR from:wise.com OR from:boursobank.com OR from:qonto.com OR from:lydia-app.com) (virement OR paiement OR envoyé OR transfert)';
   /** Mots trop courants pour reconnaître un organisme dans un relevé bancaire. */
-  const GENERIC_NAME_WORDS = /^(?:cabinet|service|services|client|clients|france|groupe|contact|noreply|notification|notifications|banque|huissier|huissiers|justice|recouvrement|avocat|avocats|commissaire|support|compte|equipe|bonjour|direction|centre|public|publique|national|nationale|agence|etude|etudes|office|societe)$/;
+  const GENERIC_NAME_WORDS = /^(?:votre|notre|madame|monsieur|message|messages|information|informations|cabinet|service|services|client|clients|france|groupe|contact|noreply|notification|notifications|banque|huissier|huissiers|justice|recouvrement|avocat|avocats|commissaire|support|compte|equipe|bonjour|direction|centre|public|publique|national|nationale|agence|etude|etudes|office|societe)$/;
   const LINK_MAX_PER_FILE = 3;
   /** Mails de fin de dossier (compte clôturé, contrat résilié…) : cherchés plus loin, et comptés à part. */
   const CLOSURE_MAX_PER_FILE = 2;
@@ -431,6 +431,117 @@ const GmailService = (() => {
         if (names.some((n) => new RegExp(`(^|[^a-z0-9])${n}([^a-z0-9]|$)`).test(b.text))) add(b.thread, b.msgs);
       });
     });
+  };
+
+  /** Nouveaux mails de l'organisme rangés hors du libellé « Urgent » : les plus récents seulement. */
+  const FOLLOWING_MAX_PER_FILE = 4;
+  /** Courrier qui fait avancer un dossier (objet ou texte, sans accents). */
+  const SERIOUS_PATTERN = /regularis|mise en demeure|travail (?:dissimule|illegal)|penalite|majoration|sanction|poursuites|contentieux|saisie|huissier|commissaire de justice|reponse (?:de .{0,40})?a votre demande|sous \d+ jours|dans les \d+ (?:prochains )?jours/;
+  /** Mails automatiques sans rapport avec le fond du dossier. */
+  const ROUTINE_SUBJECT = /mot de passe|webinaire|newsletter|lettre d.info|adresse e-?mail|code de (?:verification|securite|connexion)/;
+  /** Autres organismes citant le même numéro de dossier (ex. le créancier qui écrit à l'huissier). */
+  const SAME_REFERENCE_MAX = 2;
+  /** Accusation ou sommation : à traiter avant tout le reste. */
+  const GRAVE_PATTERN = /travail (?:dissimule|illegal)|mise en demeure/;
+  const GRAVE_WINDOW_DAYS = 60;
+
+  const subjectAndBody = (m) => {
+    let body = '';
+    try {
+      body = m.getPlainBody() || '';
+    } catch {}
+    return plainText(`${m.getSubject() || ''} ${body}`).replace(/\s+/g, ' ');
+  };
+
+  /**
+   * Numéros de dossier ou de compte écrits dans des mails (10 chiffres ou plus, zéros de tête ignorés).
+   * Exclus : SIREN (9) et SIRET (14), communs à toutes les affaires de l'utilisateur, et les téléphones.
+   */
+  const fileReferences = (messages) => {
+    const found = new Set();
+    messages.forEach((m) => {
+      (subjectAndBody(m).match(/(?<![\d+./])\d{10,20}(?![\d/])/g) || []).forEach((raw) => {
+        if (/^0[1-9]\d{8}$/.test(raw)) return; // téléphone
+        const n = raw.replace(/^0+/, '');
+        if (n.length >= 10 && n.length !== 14) found.add(n);
+      });
+    });
+    return [...found].slice(-3);
+  };
+
+  /**
+   * Rattache aux dossiers les courriers importants arrivés APRÈS le dernier mail rangé, même hors libellé :
+   * 1) mails du même organisme (demande de régularisation, réponse à votre demande…) ;
+   * 2) mails d'un autre organisme qui citent le même numéro de dossier.
+   * Sans eux, un courrier de contrôle rangé ailleurs restait invisible dans le dossier de l'organisme.
+   *
+   * @param {Map<string, Object>} byOrganisation Dossiers en cours (modifiés sur place).
+   * @param {Set<string>} knownThreadIds Fils déjà rattachés à un dossier.
+   * @param {Array<string>} own Adresses de l'utilisateur.
+   */
+  const linkFollowingMails = (byOrganisation, knownThreadIds, own) => {
+    byOrganisation.forEach((entry) => {
+      const since = entry.lastDate.getTime();
+      const days = Math.min(CLOSURE_WINDOW_DAYS, Math.ceil((Date.now() - since) / 86400000) + 1);
+      const select = (threads, accept, max) => {
+        const fresh = threads.filter((t) => t.getLastMessageDate().getTime() > since && !ROUTINE_SUBJECT.test(plainText(t.getFirstMessageSubject())));
+        if (fresh.length === 0) return [];
+        return GmailApp.getMessagesForThreads(fresh).map((msgs, i) => ({ thread: fresh[i], msgs })).filter((x) => accept(x.msgs)).slice(0, max);
+      };
+      // Numéros lus avant tout ajout : ceux des mails rangés dans « Urgent » seulement.
+      const references = fileReferences(entry.messages.filter((m) => !own.includes(senderAddress(m.getFrom()))));
+      if (/\./.test(entry.key) && !WEBMAIL_DOMAINS.test(entry.key)) {
+        try {
+          const threads = GmailApp.search(`from:${entry.key} newer_than:${days}d`, 0, 25).filter((t) => !knownThreadIds.has(t.getId()));
+          select(threads, (msgs) => msgs.some((m) => SERIOUS_PATTERN.test(subjectAndBody(m))), FOLLOWING_MAX_PER_FILE).forEach(({ thread, msgs }) => {
+            knownThreadIds.add(thread.getId());
+            msgs.forEach((m) => entry.messages.push(m));
+            entry.count += 1;
+            if (thread.isUnread()) entry.unread += 1;
+            const d = thread.getLastMessageDate();
+            if (d.getTime() > entry.lastDate.getTime()) {
+              entry.lastDate = d;
+              entry.threadId = thread.getId();
+              entry.subject = Utils.sanitizeText(thread.getFirstMessageSubject() || entry.subject);
+            }
+          });
+        } catch (error) {
+          console.warn(`Dossiers urgents : nouveaux mails de ${entry.key} illisibles — ${error.message}`);
+        }
+      }
+      if (references.length === 0) return;
+      try {
+        const threads = GmailApp.search(`newer_than:${days}d -from:me {${references.map((r) => `"${r}"`).join(' ')}}`, 0, 10);
+        const fromOthers = (msgs) => msgs.every((m) => {
+          const a = senderAddress(m.getFrom());
+          return !own.includes(a) && organisationOf(a) !== entry.key;
+        }) && msgs.some((m) => references.some((r) => subjectAndBody(m).includes(r)));
+        // Contexte seulement : « dernier mail » et le nombre de mails restent ceux de l'organisme du dossier.
+        select(threads, fromOthers, SAME_REFERENCE_MAX).forEach(({ msgs }) => msgs.forEach((m) => entry.messages.push(m)));
+      } catch (error) {
+        console.warn(`Dossiers urgents : recherche par numéro de dossier (${entry.key}) impossible — ${error.message}`);
+      }
+    });
+  };
+
+  /**
+   * Courrier grave récent resté sans réponse de votre part. Contrôle fait par le programme, sans l'IA.
+   * @returns {{time: number, date: string, sender: string, subject: string}|null}
+   */
+  const findGraveMail = (chronological, own) => {
+    for (let i = chronological.length - 1; i >= 0; i--) {
+      const m = chronological[i];
+      if (own.includes(senderAddress(m.getFrom()))) return null; // vous avez écrit depuis
+      if (Date.now() - m.getDate().getTime() > GRAVE_WINDOW_DAYS * 86400000) return null;
+      if (!GRAVE_PATTERN.test(subjectAndBody(m))) continue;
+      return {
+        time: m.getDate().getTime(),
+        date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+        sender: Utils.cleanSenderName(m.getFrom()),
+        subject: Utils.sanitizeText(m.getSubject() || '')
+      };
+    }
+    return null;
   };
 
   /** Mails envoyés rattachés à un dossier : les plus récents seulement. */
@@ -602,6 +713,8 @@ const GmailService = (() => {
 
       // Preuves arrivées hors libellé (paiement reçu, confirmation, virement bancaire).
       const knownThreadIds = new Set(threads.map((t) => t.getId()));
+      // Nouveaux courriers importants du même organisme, rangés ailleurs que dans « Urgent ».
+      linkFollowingMails(byOrganisation, knownThreadIds, own);
       linkProofMails(byOrganisation, knownThreadIds);
       // Mails que vous avez envoyés dans une nouvelle conversation.
       linkSentMails(byOrganisation, knownThreadIds, own);
@@ -627,6 +740,7 @@ const GmailService = (() => {
           linkedProofs: e.linkedProofs || 0,
           closure: findConfirmedClosure(chronological, own),
           lastSent: findLastSent(chronological, own),
+          grave: findGraveMail(chronological, own),
           lastDate: e.lastDate,
           lastDateFormatted: Utilities.formatDate(e.lastDate, tz, 'dd/MM/yyyy'),
           ageLabel: ageLabel(e.lastDate),
