@@ -205,6 +205,9 @@
         <? if (file.lastNote) { ?>
         <div style="font-size: 12.5px; color: #1E3A8A; margin-top: 4px; padding: 4px 8px; background-color: #EFF6FF; border-radius: 4px;"><strong>Votre note du <?= file.lastNote.day ?> :</strong> « <?= file.lastNote.text ?> » <span style="font-size: 11.5px; color: #6B7280;">&mdash; <?= file.lastNote.taken ? 'prise en compte ci-dessous.' : 'sera prise en compte à la prochaine analyse (toutes les 2 heures).' ?></span></div>
         <? } ?>
+        <? if (file.lastSent) { ?>
+        <div style="font-size: 12.5px; color: #1E3A8A; margin-top: 4px; padding: 4px 8px; background-color: #EFF6FF; border-radius: 4px;"><strong>Votre mail envoyé le <?= file.lastSent.date ?> :</strong> « <?= file.lastSent.subject ?> » <span style="font-size: 11.5px; color: #6B7280;">&mdash; <?= file.lastSent.taken ? 'pris en compte ci-dessous.' : 'sera pris en compte à la prochaine analyse (toutes les 2 heures).' ?></span></div>
+        <? } ?>
         <? if (file.changement) { ?>
         <div style="font-size: 12.5px; color: #5B21B6; margin-top: 4px;"><strong>Ce qui a changé :</strong> <?= file.changement ?></div>
         <? } ?>

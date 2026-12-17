@@ -18,7 +18,7 @@ const UrgentFilesService = (() => {
   /** Préfixe des entrées de mémoire (une propriété du script par dossier). */
   const CACHE_PREFIX = 'URGENT_FILE::';
   /** Version des consignes d'analyse : la changer force une nouvelle analyse de tous les dossiers. */
-  const ANALYSIS_VERSION = 12;
+  const ANALYSIS_VERSION = 13;
   /** Un dossier reste marqué « Nouveau » pendant ce délai après l'arrivée d'un nouveau mail. */
   const NEW_BADGE_MS = 20 * 3600 * 1000;
   /** Au premier suivi (sans mémoire), un dossier est « Nouveau » si son dernier mail date de moins de 36 h. */
@@ -29,6 +29,9 @@ const UrgentFilesService = (() => {
   const SETTLED_VISIBLE_DAYS = 7;
   /** Sans nouvelle depuis ce nombre de jours, une demande de paiement est à vérifier avant de payer. */
   const OLD_NEWS_DAYS = 45;
+
+  /** Après un mail envoyé par vous, aucun nouveau brouillon n'est préparé pendant ce délai (on attend la réponse). */
+  const WAIT_AFTER_SENT_DAYS = 7;
 
   /** Présentation de chaque niveau d'alerte (ordre = priorité d'affichage). */
   const LEVELS = Object.freeze({
@@ -185,6 +188,41 @@ const UrgentFilesService = (() => {
       console.warn(`Dossiers urgents : brouillon non créé — ${error.message}`);
       return { draft: null, pending: wanted };
     }
+  };
+
+  /**
+   * Montants mensuels écrits dans un texte : « 150 € par mois », « échelonnement mensuel de 50,00 € »…
+   * @param {string} text
+   * @returns {Array<number>}
+   */
+  const monthlyAmounts = (text) => {
+    const t = plain(text).replace(/\s+/g, ' ');
+    const number = '(\\d{1,3}(?: \\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
+    const patterns = [
+      new RegExp(`${number} ?(?:€|euros?)[^.;€]{0,25}?(?:par mois|/ ?mois|mensuel)`, 'g'),
+      new RegExp(`(?:mensuel(?:le)?s?|mensualites?|par mois)\\b[^.;€\\d]{0,30}${number} ?(?:€|euros?)`, 'g')
+    ];
+    const found = patterns.flatMap((p) => [...t.matchAll(p)].map((m) => parseFloat(m[1].replace(/ /g, '').replace(',', '.'))));
+    return [...new Set(found)];
+  };
+
+  /**
+   * Raison de ne pas proposer un brouillon au vu de ce que vous avez déjà écrit vous-même.
+   * Contrôle fait par le programme : il ne dépend pas de l'IA.
+   *
+   * @param {{corps: string}} letter
+   * @param {{time: number, isLast: boolean, text: function(): string}|null} lastSent
+   * @param {Array<{date: Date, note: string}>} notes
+   * @returns {string} Vide = brouillon acceptable.
+   */
+  const draftConflict = (letter, lastSent, notes) => {
+    const noteAfter = Boolean(lastSent) && notes.some((n) => n.date.getTime() > lastSent.time);
+    if (lastSent && lastSent.isLast && !noteAfter && Date.now() - lastSent.time < WAIT_AFTER_SENT_DAYS * 24 * 3600 * 1000) {
+      return 'vous venez d’écrire à cet organisme';
+    }
+    const yours = monthlyAmounts([lastSent ? lastSent.text() : ''].concat(notes.map((n) => n.note)).join(' . '));
+    const wrong = yours.length > 0 ? monthlyAmounts(letter.corps).filter((a) => !yours.includes(a)) : [];
+    return wrong.length > 0 ? `mensualité de ${wrong.join(', ')} € différente de la vôtre (${yours.join(', ')} €)` : '';
   };
 
   /**
@@ -429,6 +467,13 @@ const UrgentFilesService = (() => {
           // Compte clôturé : jamais le mail de l'IA (la demande de confirmation est écrite par le programme).
           const raw = toAnalyze.find((s) => s.file.key === d.key).file;
           if (raw.closure || a.niveau === 'regle') a.brouillon = null;
+          if (a.brouillon) {
+            const conflict = draftConflict(a.brouillon, raw.lastSent, toAnalyze.find((s) => s.file.key === d.key).notes);
+            if (conflict) {
+              console.log(`Dossier ${d.key} : brouillon écarté (${conflict}).`);
+              a.brouillon = null;
+            }
+          }
           // Vos notes de suivi comptent comme source : « virement payé » écrit dans une note est un fait.
           const source = d.messages
             .map((m) => `${m.objet} ${m.texte} ${(m.telephonesDuMail || []).join(' ')} ${(m.emailsDuMail || []).join(' ')}`)
@@ -582,6 +627,10 @@ const UrgentFilesService = (() => {
           : null,
         help: level === 'regle' ? null : buildHelp(closedButOpen && analysis ? Object.assign({}, analysis, { etapes: [], aPreparer: [] }) : analysis, OfficialContacts.forKey(file.key), visibleDraft)
       });
+      // Votre mail est le plus récent du dossier : le briefing montre qu'il a bien été vu.
+      const taken = Boolean(fresh) || Boolean(cache && cache.fingerprint === file.fingerprint);
+      view.lastSent = file.lastSent && file.lastSent.isLast ? { date: file.lastSent.date, subject: file.lastSent.subject, taken } : null;
+      if (view.lastSent) view.stale = false; // ce n'est pas un nouveau mail reçu
       delete view.loadContext;
       delete view.lastDate;
       return view;

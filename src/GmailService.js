@@ -245,6 +245,8 @@ const GmailService = (() => {
   const URGENT_CONTEXT_MESSAGES = 8;
   /** Longueur maximale du texte de chaque mail transmis à l'analyse IA. */
   const URGENT_CONTEXT_BODY_CHARS = 1500;
+  /** Vos propres mails sont lus plus loin : le montant ou le délai que vous proposez est souvent à la fin. */
+  const URGENT_OWN_BODY_CHARS = 3000;
   /** PDF joints transmis à l'analyse IA (les plus récents), et taille maximale de chacun. */
   const URGENT_MAX_PDFS = 2;
   const URGENT_MAX_PDF_BYTES = 3 * 1024 * 1024;
@@ -266,6 +268,8 @@ const GmailService = (() => {
         body = m.getPlainBody() || '';
       } catch {}
       body = Utils.sanitizeText(body.replace(/\s+/g, ' '));
+      const mine = own.includes(senderAddress(m.getFrom()));
+      const maxChars = mine ? URGENT_OWN_BODY_CHARS : URGENT_CONTEXT_BODY_CHARS;
       let attachments = [];
       try {
         attachments = m.getAttachments({ includeInlineImages: false }).map((a) => a.getName());
@@ -276,9 +280,9 @@ const GmailService = (() => {
         .slice(0, 5);
       return {
         date: Utilities.formatDate(m.getDate(), tz, 'dd/MM/yyyy'),
-        de: own.includes(senderAddress(m.getFrom())) ? 'Vous (Kouroufia)' : Utils.cleanSenderName(m.getFrom()),
+        de: mine ? 'Vous (Kouroufia)' : Utils.cleanSenderName(m.getFrom()),
         objet: Utils.sanitizeText(m.getSubject() || ''),
-        texte: body.length > URGENT_CONTEXT_BODY_CHARS ? `${body.slice(0, URGENT_CONTEXT_BODY_CHARS)}…` : body,
+        texte: body.length > maxChars ? `${body.slice(0, maxChars)}…` : body,
         telephonesDuMail: Utils.findPhones(body).slice(0, 5),
         emailsDuMail: emailsInBody,
         piecesJointes: attachments
@@ -429,6 +433,88 @@ const GmailService = (() => {
     });
   };
 
+  /** Mails envoyés rattachés à un dossier : les plus récents seulement. */
+  const SENT_MAX_PER_FILE = 3;
+  const NO_HUMAN_ADDRESS = /no-?reply|ne-?pas-?repondre|donotreply|notification|mailer-daemon/i;
+
+  /**
+   * Rattache aux dossiers les mails que VOUS avez envoyés à l'organisme dans une nouvelle conversation.
+   * Sans eux, l'assistant pouvait préparer un brouillon contraire à ce que vous veniez d'écrire.
+   *
+   * Organisme privé : tout son domaine. Service public ou messagerie personnelle : seulement les adresses
+   * exactes déjà présentes dans le dossier (un même domaine y sert à des bureaux, et à des affaires, différents).
+   *
+   * @param {Map<string, Object>} byOrganisation Dossiers en cours (modifiés sur place).
+   * @param {Set<string>} knownThreadIds Fils déjà rattachés.
+   * @param {Array<string>} own Adresses de l'utilisateur.
+   */
+  const linkSentMails = (byOrganisation, knownThreadIds, own) => {
+    byOrganisation.forEach((entry) => {
+      try {
+        const shared = !/\./.test(entry.key) || /(?:^|\.)gouv\.fr$/.test(entry.key) || WEBMAIL_DOMAINS.test(entry.key);
+        const senders = entry.messages.map((m) => senderAddress(m.getFrom())).filter((a) => a && !own.includes(a) && !NO_HUMAN_ADDRESS.test(a));
+        const targets = shared ? [...new Set(senders)].slice(0, 5) : [entry.key];
+        if (targets.length === 0) return;
+        const first = Math.min(...entry.messages.map((m) => m.getDate().getTime()));
+        const days = Math.min(CLOSURE_WINDOW_DAYS, Math.ceil((Date.now() - first) / 86400000) + 1);
+        const recipients = targets.map((t) => `to:${t} cc:${t}`).join(' ');
+        const threads = GmailApp.search(`in:sent newer_than:${days}d {${recipients}}`, 0, 10).filter((t) => !knownThreadIds.has(t.getId()));
+        if (threads.length === 0) return;
+        const seen = new Set();
+        let linked = 0;
+        GmailApp.getMessagesForThreads(threads).forEach((all, i) => {
+          if (linked >= SENT_MAX_PER_FILE) return;
+          const msgs = all.filter((m) => !m.isDraft());
+          if (msgs.length === 0) return;
+          // Le même mail envoyé deux fois ne compte qu'une fois.
+          const last = msgs[msgs.length - 1];
+          const signature = plainText(`${last.getSubject()}|${last.getPlainBody()}`).replace(/\s+/g, ' ');
+          knownThreadIds.add(threads[i].getId());
+          if (seen.has(signature)) return;
+          seen.add(signature);
+          msgs.forEach((m) => entry.messages.push(m));
+          linked++;
+          // « Dernier mail » reste celui de l'organisme : il ne change que s'il vous a répondu dans ce fil.
+          const reply = msgs.slice().reverse().find((m) => !own.includes(senderAddress(m.getFrom())));
+          if (reply && reply.getDate().getTime() > entry.lastDate.getTime()) {
+            entry.lastDate = reply.getDate();
+            entry.threadId = threads[i].getId();
+            entry.subject = Utils.sanitizeText(reply.getSubject() || entry.subject);
+          }
+        });
+      } catch (error) {
+        console.warn(`Dossiers urgents : mails envoyés à ${entry.key} illisibles — ${error.message}`);
+      }
+    });
+  };
+
+  /**
+   * Votre dernier mail dans un dossier.
+   * @param {Array<GoogleAppsScript.Gmail.GmailMessage>} chronological Du plus ancien au plus récent.
+   * @param {Array<string>} own
+   * @returns {{time: number, date: string, subject: string, isLast: boolean, text: function(): string}|null}
+   */
+  const findLastSent = (chronological, own) => {
+    for (let i = chronological.length - 1; i >= 0; i--) {
+      const m = chronological[i];
+      if (!own.includes(senderAddress(m.getFrom()))) continue;
+      return {
+        time: m.getDate().getTime(),
+        date: Utilities.formatDate(m.getDate(), Config.DEFAULTS.TIMEZONE, 'dd/MM/yyyy'),
+        subject: Utils.sanitizeText(m.getSubject() || ''),
+        isLast: i === chronological.length - 1,
+        text: () => {
+          try {
+            return m.getPlainBody() || '';
+          } catch {
+            return '';
+          }
+        }
+      };
+    }
+    return null;
+  };
+
   /**
    * Fin de compte, de contrat ou d'abonnement confirmée par l'organisme et jamais suivie d'une relance.
    * Contrôle fait par le programme lui-même : il ne dépend pas de l'IA.
@@ -515,7 +601,10 @@ const GmailService = (() => {
       });
 
       // Preuves arrivées hors libellé (paiement reçu, confirmation, virement bancaire).
-      linkProofMails(byOrganisation, new Set(threads.map((t) => t.getId())));
+      const knownThreadIds = new Set(threads.map((t) => t.getId()));
+      linkProofMails(byOrganisation, knownThreadIds);
+      // Mails que vous avez envoyés dans une nouvelle conversation.
+      linkSentMails(byOrganisation, knownThreadIds, own);
 
       // Ancienneté en jours calendaires (fuseau du script) : « aujourd'hui », « hier », « il y a N jours ».
       const tz = Config.DEFAULTS.TIMEZONE;
@@ -537,6 +626,7 @@ const GmailService = (() => {
           subject: e.subject,
           linkedProofs: e.linkedProofs || 0,
           closure: findConfirmedClosure(chronological, own),
+          lastSent: findLastSent(chronological, own),
           lastDate: e.lastDate,
           lastDateFormatted: Utilities.formatDate(e.lastDate, tz, 'dd/MM/yyyy'),
           ageLabel: ageLabel(e.lastDate),

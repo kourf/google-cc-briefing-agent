@@ -774,6 +774,7 @@ const BriefingService = (() => {
         if (f.lastNote) {
           lines.push(`  Votre note du ${f.lastNote.day} : « ${f.lastNote.text} » — ${f.lastNote.taken ? 'prise en compte.' : 'sera prise en compte à la prochaine analyse (toutes les 2 heures).'}`);
         }
+        if (f.lastSent) lines.push(`  Votre mail envoyé le ${f.lastSent.date} : « ${f.lastSent.subject} » — ${f.lastSent.taken ? 'pris en compte.' : 'sera pris en compte à la prochaine analyse (toutes les 2 heures).'}`);
         if (f.changement) lines.push(`  Ce qui a changé : ${f.changement}`);
         if (f.warning) lines.push(`  À vérifier : ${f.warning}`);
         if (f.uselessDraft) lines.push(`  N’envoyez pas l’ancien brouillon « ${f.uselessDraft} » : il n’est plus utile.`);
