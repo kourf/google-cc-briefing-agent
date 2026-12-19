@@ -570,7 +570,9 @@ const GmailService = (() => {
         const first = Math.min(...entry.messages.map((m) => m.getDate().getTime()));
         const days = Math.min(CLOSURE_WINDOW_DAYS, Math.ceil((Date.now() - first) / 86400000) + 1);
         const recipients = targets.map((t) => `to:${t} cc:${t}`).join(' ');
-        const threads = GmailApp.search(`in:sent newer_than:${days}d {${recipients}}`, 0, 10).filter((t) => !knownThreadIds.has(t.getId()));
+        // « Envoyés » de Gmail, ou copie cachée (Cci) d'un mail envoyé depuis un autre de vos comptes (Outlook).
+        const fromOwn = own.map((a) => `from:${a}`).join(' ');
+        const threads = GmailApp.search(`{in:sent ${fromOwn}} newer_than:${days}d {${recipients}}`, 0, 10).filter((t) => !knownThreadIds.has(t.getId()));
         if (threads.length === 0) return;
         const seen = new Set();
         let linked = 0;
@@ -703,7 +705,8 @@ const GmailService = (() => {
         const entry = byOrganisation.get(key) || { key, sender: '', count: 0, unread: 0, lastDate: null, subject: '', threadId: '', messages: [] };
         entry.count += 1;
         messages.forEach((m) => entry.messages.push(m));
-        if (thread.isUnread()) entry.unread += 1;
+        // Votre copie Cci non lue ne compte pas comme un nouveau mail de l'organisme.
+        if (thread.isUnread() && messages.some((m) => m.isUnread() && !isCopyOfOwnMail(m, own))) entry.unread += 1;
         if (!entry.lastDate || lastDate.getTime() > entry.lastDate.getTime()) {
           entry.lastDate = lastDate;
           entry.sender = Utils.cleanSenderName(external.getFrom()) || key;
@@ -784,6 +787,25 @@ const GmailService = (() => {
   };
 
   /**
+   * Copie d'un mail que vous avez envoyé à quelqu'un d'autre (vous en Cci, par exemple depuis Outlook) :
+   * envoyée par l'un de vos comptes, et aucun de vos comptes n'est en destinataire visible.
+   * Ce n'est pas un e-mail à traiter ; il sert seulement à savoir que vous avez répondu.
+   *
+   * @param {GoogleAppsScript.Gmail.GmailMessage} msg
+   * @param {Array<string>} own Adresses de l'utilisateur.
+   * @returns {boolean}
+   */
+  const isCopyOfOwnMail = (msg, own) => {
+    try {
+      if (!own.includes(senderAddress(msg.getFrom()))) return false;
+      const visible = `${msg.getTo() || ''} ${msg.getCc() || ''}`.toLowerCase();
+      return visible.includes('@') && !own.some((a) => visible.includes(a));
+    } catch {
+      return false;
+    }
+  };
+
+  /**
    * Récupère, déduplique et nettoie les e-mails non lus de la boîte de réception depuis un instant donné.
    * Les notifications d'agenda sont exclues (déjà couvertes par la section planning).
    *
@@ -791,6 +813,7 @@ const GmailService = (() => {
    * @returns {Array<Object>} E-mails structurés et dédupliqués (le plus récent d'abord).
    */
   const fetchUnreadEmails = (afterTimestampSec) => {
+    const own = Config.KNOWN_ACCOUNTS.map((a) => a.email.toLowerCase());
     // Les briefings précédents (envoyés à soi-même) ne sont jamais résumés comme des e-mails à traiter.
     const query = `is:unread in:inbox -in:spam -in:trash -from:calendar-notification@google.com -subject:"agenda quotidien" -subject:"Mon Briefing Quotidien" after:${Math.floor(afterTimestampSec)}`;
     console.log(`Recherche Gmail : ${query}`);
@@ -819,6 +842,7 @@ const GmailService = (() => {
         if (POSITION_SUBJECT.test(subjectRaw)) continue; // réglage de la ville météo, pas un e-mail à résumer
         if (FOLLOW_UP_SUBJECT.test(subjectRaw)) continue; // note de suivi d'un dossier, pas un e-mail à résumer
         if (INSTRUCTION_SUBJECT.test(subjectRaw)) continue; // consigne pour l'assistant, pas un e-mail à résumer
+        if (isCopyOfOwnMail(msg, own)) continue; // copie Cci de votre propre réponse, pas un e-mail à résumer
 
         seenMessageIds.add(msgId);
         rawMessages.push({
