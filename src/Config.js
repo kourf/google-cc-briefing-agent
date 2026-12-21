@@ -86,8 +86,8 @@ const Config = (() => {
     // Rappel la veille d'une échéance de dossier : envoyé entre ces heures (jamais la nuit).
     DEADLINE_ALERT_FROM_HOUR: 12,
     DEADLINE_ALERT_TO_HOUR: 20,
-    // Candidatures : relance proposée après ce nombre de jours sans réponse.
-    JOB_APPLICATION_RELANCE_DAYS: 7
+    // Candidatures : relance proposée après ce nombre de jours sans réponse (choix de l'utilisateur du 22/12/2026).
+    JOB_APPLICATION_RELANCE_DAYS: 10
   });
 
   /**
@@ -219,15 +219,26 @@ const Config = (() => {
   });
 
   /**
-   * Objectif quotidien de candidatures : 3 en Suisse et 3 en France (zone d'environ 30 min autour d'Annemasse).
-   * offDays : jours de repos sans objectif (1 = lundi … 7 = dimanche) ; le jeudi est le jour off.
+   * Routine emploi choisie par l'utilisateur le 22/12/2026 :
+   * - routineStart : premier jour de la routine (« AAAA-MM-JJ »). Vide = routine en pause (l'utilisateur organise
+   *   d'abord tous ses autres plans). En pause : ni objectif, ni créneau dans l'agenda ; les offres et les relances continuent.
+   * - weekly : objectif de la semaine, la Suisse d'abord. Minimum 6 (4 Suisse + 2 France), idéal 10 (6 + 4).
+   *   Zone France : environ 30 min autour d'Annemasse.
+   * - offDays : jours sans objectif (1 = lundi … 7 = dimanche) : le samedi et le dimanche.
+   * - blockHour / blockMinutes : créneau « Candidatures » du matin (8h, 2 heures).
    * swissCities / frenchCities : villes visées (affichage et tri des offres).
    * swissWords / frenchWords : mots qui permettent de deviner le pays d'une candidature.
    * @type {Readonly<Object>}
    */
   const JOB_TARGETS = Object.freeze({
-    perDay: Object.freeze({ suisse: 3, france: 3 }),
-    offDays: Object.freeze([4]),
+    routineStart: '',
+    weekly: Object.freeze({
+      min: Object.freeze({ suisse: 4, france: 2 }),
+      ideal: Object.freeze({ suisse: 6, france: 4 })
+    }),
+    offDays: Object.freeze([6, 7]),
+    blockHour: 8,
+    blockMinutes: 120,
     swissCities: Object.freeze(['Genève', 'Nyon', 'Morges', 'Lausanne', 'Fribourg', 'Neuchâtel', 'Berne', 'Zurich']),
     /** Offres près de Genève : adresse de Genève sur la candidature ; ailleurs en Suisse : adresse de Lausanne. */
     genevaArea: Object.freeze([

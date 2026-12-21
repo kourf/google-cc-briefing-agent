@@ -618,18 +618,16 @@ const BriefingService = (() => {
    * @returns {Array<string>}
    */
   const renderCandidaturesSheetText = (cs) => {
-    if (!cs || (cs.toApplyCount === 0 && cs.toFollowUpCount === 0 && cs.interviews.length === 0 && !cs.yesterday && !cs.proposalsCount && !(cs.letters && cs.letters.length))) return [];
+    if (!cs || (cs.toApplyCount === 0 && cs.toFollowUpCount === 0 && cs.interviews.length === 0 && !cs.yesterday && !cs.todayGoal && !cs.proposalsCount && !(cs.letters && cs.letters.length))) return [];
     const out = ['=== VOTRE TABLEAU DE CANDIDATURES ==='];
-    if (cs.yesterday) {
-      out.push(`Objectif ${cs.yesterday.label || 'd’hier'} : Suisse ${cs.yesterday.suisse}/${cs.yesterday.target.suisse} • France ${cs.yesterday.france}/${cs.yesterday.target.france}.`);
-      if (cs.week && cs.week.days > 1) {
-        const wdone = cs.week.missingSuisse === 0 && cs.week.missingFrance === 0;
-        out.push(`Cette semaine (lundi à hier) : Suisse ${cs.week.suisse}/${cs.week.target.suisse} • France ${cs.week.france}/${cs.week.target.france}${wdone ? ' — tenu' : ` — il te manque ${cs.week.missingSuisse + cs.week.missingFrance}`}.`);
-      }
-      if (cs.todayGoal) out.push(cs.todayGoal);
+    if (cs.week) {
+      const wdone = cs.week.missingSuisse === 0 && cs.week.missingFrance === 0;
+      out.push(`Cette semaine (lundi à hier) : Suisse ${cs.week.suisse}/${cs.week.target.suisse} • France ${cs.week.france}/${cs.week.target.france} (minimum)${wdone ? ' — tenu' : ` — il te manque ${cs.week.missingSuisse + cs.week.missingFrance}`}.`);
     }
+    if (cs.yesterday) out.push(`Envoyées ${cs.yesterday.label} : ${cs.yesterday.total} (Suisse ${cs.yesterday.suisse} • France ${cs.yesterday.france}).`);
+    if (cs.todayGoal) out.push(cs.todayGoal);
     if (cs.applyBlock) out.push(`Ton créneau Candidatures : ${cs.applyBlock}.`);
-    out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis 7 jours ou plus.`);
+    out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis ${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS} jours ou plus.`);
     if (cs.proposalsCount > 0) {
       out.push(`Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
       cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.warning ? ` — ${p.warning}` : ''}${p.url ? ` — ${p.url}` : ''}`));

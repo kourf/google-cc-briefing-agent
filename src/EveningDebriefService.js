@@ -179,9 +179,9 @@ const EveningDebriefService = (() => {
       text.push('');
     }
 
-    // 3 bis. Objectif du jour : 3 candidatures Suisse + 3 France (jours ouvrés)
+    // 3 bis. Objectif de la semaine (routine du 22/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi.
     let goal = null;
-    const isWorkDay = CandidaturesSheetService.isWorkDay(now); // pas le jeudi (jour off)
+    const isWorkDay = CandidaturesSheetService.isWorkDay(now); // routine lancée, ni samedi ni dimanche
     if (isWorkDay) {
       try {
         JobApplicationsService.refresh(); // candidatures envoyées aujourd'hui depuis Gmail
@@ -196,19 +196,23 @@ const EveningDebriefService = (() => {
       }
     }
     if (goal) {
-      const done = goal.missingSuisse === 0 && goal.missingFrance === 0;
-      const missing = [goal.missingSuisse > 0 ? `${goal.missingSuisse} en Suisse` : '', goal.missingFrance > 0 ? `${goal.missingFrance} en France` : ''].filter(Boolean).join(' et ');
-      const verdict = done ? 'Objectif atteint, bravo.' : `Il en manque ${missing}.`;
-      const week = `Cette semaine : ${CandidaturesSheetService.progressText(goal.week)}.`;
+      const w = goal.week;
+      const done = w.missingSuisse === 0 && w.missingFrance === 0;
+      const missing = [w.missingSuisse > 0 ? `${w.missingSuisse} en Suisse` : '', w.missingFrance > 0 ? `${w.missingFrance} en France` : ''].filter(Boolean).join(' et ');
+      const later = goal.daysLeft > 0 ? `il reste ${goal.daysLeft} jour${goal.daysLeft > 1 ? 's' : ''} cette semaine` : 'c’était le dernier jour de la semaine';
+      const verdict = done
+        ? (w.idealLeft === 0 ? 'Idéal de la semaine atteint, bravo.' : `Minimum de la semaine tenu, bravo. Pour l’idéal, il en manque ${w.idealLeft}.`)
+        : `Pour le minimum de la semaine, il manque ${missing} (${later}).`;
+      const week = `Aujourd’hui : ${goal.total} envoyée${goal.total > 1 ? 's' : ''}.`;
       html.push(section(
-        'Objectif candidatures du jour',
-        `<div style="font-size:14px;font-weight:700;color:${done ? '#166534' : '#B45309'};">${esc(CandidaturesSheetService.progressText(goal))}</div>` +
+        'Objectif candidatures de la semaine',
+        `<div style="font-size:14px;font-weight:700;color:${done ? '#166534' : '#B45309'};">${esc(CandidaturesSheetService.progressText(w))}</div>` +
           `<div style="font-size:12.5px;color:#374151;margin-top:4px;">${esc(verdict)} ${esc(week)}</div>` +
           (goal.items.length > 0 ? list(goal.items.map((it) => `${esc(it.label)} <span style="color:#6B7280;">(${it.country === 'autre' ? 'pays à préciser' : it.country === 'suisse' ? 'Suisse' : 'France'})</span>`)) : '') +
-          `<div style="font-size:12px;color:#6B7280;margin-top:4px;">Compté depuis votre tableau de suivi (lignes datées d’aujourd’hui, statut « Postulé » ou plus).</div>`,
+          `<div style="font-size:12px;color:#6B7280;margin-top:4px;">Compté depuis votre tableau de suivi (lignes datées de cette semaine, statut « Postulé » ou plus). La liste montre celles d’aujourd’hui.</div>`,
         done ? '#166534' : '#B45309'
       ));
-      text.push('=== OBJECTIF CANDIDATURES DU JOUR ===', CandidaturesSheetService.progressText(goal), `${verdict} ${week}`);
+      text.push('=== OBJECTIF CANDIDATURES DE LA SEMAINE ===', CandidaturesSheetService.progressText(w), `${verdict} ${week}`);
       goal.items.forEach((it) => text.push(`• ${it.label}`));
       text.push('');
     }

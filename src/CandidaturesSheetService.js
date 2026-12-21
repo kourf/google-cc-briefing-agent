@@ -125,7 +125,7 @@ const CandidaturesSheetService = (() => {
     let status = STATUS_LIST.find((s) => s.toLowerCase() === String(row.status || '').trim().toLowerCase()) || '';
     if (!status) status = date ? STATUS.SENT : STATUS.TODO;
     let next = String(row.next || '').trim();
-    if (status !== STATUS.TODO && /^envoi de la candidature/i.test(next)) next = 'Attendre la réponse ; relancer si rien après 7 jours';
+    if (status !== STATUS.TODO && /^envoi de la candidature/i.test(next)) next = `Attendre la réponse ; relancer si rien après ${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS} jours`;
     if (!next && status === STATUS.TODO) next = 'Envoyer la candidature';
     const notes = [String(row.notes || '').trim(), ...extraNotes].filter(Boolean).join('\n');
     const out = new Array(HEADERS.length).fill('');
@@ -479,6 +479,35 @@ const CandidaturesSheetService = (() => {
   };
 
   /**
+   * Quand le délai de relance change (7 -> 10 jours le 22/12/2026) : formules « Relance conseillée le »
+   * et couleur orange réécrites une seule fois sur tout le tableau, et l'ancien texte « après 7 jours » mis à jour.
+   */
+  const RELANCE_DAYS_KEY = 'SHEET_RELANCE_DAYS';
+  const refreshRelanceDelay = (sheet) => {
+    const days = String(Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS);
+    const props = PropertiesService.getScriptProperties();
+    if (props.getProperty(RELANCE_DAYS_KEY) === days) return;
+    const rows = Math.max(sheet.getLastRow() - 1, 0);
+    if (rows > 0) {
+      writeFormulas(sheet, 2, rows);
+      const next = sheet.getRange(2, COL.NEXT + 1, rows, 1);
+      const values = next.getValues();
+      let changed = 0;
+      values.forEach((v) => {
+        const text = String(v[0]);
+        if (/relancer si rien après \d+ jours/.test(text) && !text.includes(`après ${days} jours`)) {
+          v[0] = text.replace(/relancer si rien après \d+ jours/, `relancer si rien après ${days} jours`);
+          changed++;
+        }
+      });
+      if (changed > 0) next.setValues(values);
+    }
+    applyColorRules(sheet, rows + 1);
+    props.setProperty(RELANCE_DAYS_KEY, days);
+    console.log(`Délai de relance passé à ${days} jours sur tout le tableau (${rows} ligne(s)).`);
+  };
+
+  /**
    * Ajoute au tableau les candidatures repérées dans Gmail et fait avancer les statuts.
    * Sans onglet « Candidatures » (pas encore mis au propre), ne fait rien.
    * @returns {{added: number, updated: number}|null}
@@ -491,6 +520,11 @@ const CandidaturesSheetService = (() => {
       return null;
     }
     ensureColumns(sheet);
+    try {
+      refreshRelanceDelay(sheet);
+    } catch (error) {
+      console.warn(`Délai de relance : ${error.message}`);
+    }
     try {
       CandidaturesGuideService.ensure(); // onglet « Comment ça marche » réécrit quand la légende change
     } catch (error) {
@@ -571,7 +605,7 @@ const CandidaturesSheetService = (() => {
       out[COL.CONTACT_MAIL] = app.to || app.from || '';
       out[COL.STATUS] = status;
       out[COL.LAST_NEWS] = app.answeredAt ? new Date(app.answeredAt) : '';
-      out[COL.NEXT] = status === STATUS.INTERVIEW ? 'Préparer l’entretien' : status === STATUS.SENT ? 'Attendre la réponse ; relancer si rien après 7 jours' : '';
+      out[COL.NEXT] = status === STATUS.INTERVIEW ? 'Préparer l’entretien' : status === STATUS.SENT ? `Attendre la réponse ; relancer si rien après ${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS} jours` : '';
       out[COL.NOTES] = `Ajoutée automatiquement depuis Gmail (${app.via === 'site' ? `accusé de réception${app.platform ? ` de ${app.platform}` : ' d’un site d’emploi'}` : 'mail envoyé'}). Supprimez la ligne si ce n’est pas une candidature.`;
       out[COL.ORIGIN] = app.via === 'site' ? 'Site d’emploi (auto)' : 'Gmail (auto)';
       out[COL.MAIL] = app.url;
@@ -677,7 +711,7 @@ const CandidaturesSheetService = (() => {
   /**
    * Relance prête dans les brouillons pour les candidatures du tableau qui ont un e-mail de contact
    * (celles envoyées depuis Gmail ont déjà la leur, préparée par JobApplicationsService).
-   * Entre 7 et 45 jours sans nouvelles, une seule relance par candidature. Rien n'est jamais envoyé.
+   * Entre JOB_APPLICATION_RELANCE_DAYS (10) et 45 jours sans nouvelles, une seule relance par candidature. Rien n'est jamais envoyé.
    * Brouillon envoyé par l'utilisateur -> statut « Relancé » ; brouillon supprimé -> pas de nouvelle relance.
    */
   const prepareRelances = (sheet, rows, apps) => {
@@ -763,7 +797,7 @@ const CandidaturesSheetService = (() => {
   };
 
   // ---------------------------------------------------------------------------
-  // Objectif du jour : 3 candidatures en Suisse + 3 en France
+  // Objectif de la semaine (22/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi
   // ---------------------------------------------------------------------------
 
   /** Statuts qui prouvent que la candidature est partie. */
@@ -813,8 +847,13 @@ const CandidaturesSheetService = (() => {
     return out;
   };
 
-  /** Jour avec objectif de candidatures (pas le jour off, le jeudi). */
-  const isWorkDay = (d) => !Config.JOB_TARGETS.offDays.includes(Number(Utilities.formatDate(d, tz(), 'u')));
+  /** Routine emploi lancée à cette date (vide = en pause pendant que l'utilisateur organise ses autres plans). */
+  const isRoutineOn = (d) => {
+    const start = String(Config.JOB_TARGETS.routineStart || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(start) && Utilities.formatDate(d || new Date(), tz(), 'yyyy-MM-dd') >= start;
+  };
+  /** Jour avec objectif de candidatures : routine lancée, et ni samedi ni dimanche. */
+  const isWorkDay = (d) => isRoutineOn(d) && !Config.JOB_TARGETS.offDays.includes(Number(Utilities.formatDate(d, tz(), 'u')));
   /** Nombre de jours avec objectif entre deux instants (début inclus, fin exclue). */
   const workDaysBetween = (fromMs, toMs) => {
     let n = 0;
@@ -823,15 +862,41 @@ const CandidaturesSheetService = (() => {
   };
   const DAY_NAMES = ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 
-  /** Ajoute l'objectif et ce qu'il manque à un comptage. */
-  const withTarget = (counts, days) => {
-    const per = Config.JOB_TARGETS.perDay;
-    const target = { suisse: per.suisse * days, france: per.france * days };
+  /**
+   * Ajoute l'objectif de la semaine (minimum et idéal) et ce qu'il manque pour le minimum.
+   * Une candidature en France en plus ne remplace pas une candidature en Suisse (la Suisse d'abord).
+   */
+  const withTarget = (counts) => {
+    const W = Config.JOB_TARGETS.weekly;
+    const target = { suisse: W.min.suisse, france: W.min.france };
+    const ideal = { suisse: W.ideal.suisse, france: W.ideal.france };
     return Object.assign(counts, {
       target,
+      ideal,
       missingSuisse: Math.max(0, target.suisse - counts.suisse),
-      missingFrance: Math.max(0, target.france - counts.france)
+      missingFrance: Math.max(0, target.france - counts.france),
+      idealLeft: Math.max(0, ideal.suisse - counts.suisse) + Math.max(0, ideal.france - counts.france)
     });
+  };
+
+  /** Jours avec objectif qui restent dans la semaine, aujourd'hui compris. */
+  const workDaysLeft = (now) => {
+    const start = dayStart(now);
+    const nextMonday = mondayStart(new Date(now.getTime() + 7 * DAY_MS));
+    return workDaysBetween(start, nextMonday);
+  };
+
+  /** Phrase « objectif de la semaine » du matin : ce qu'il reste et combien viser aujourd'hui. */
+  const weekGoalText = (week, daysLeft) => {
+    const W = Config.JOB_TARGETS.weekly;
+    const head = `Objectif de la semaine : au moins ${W.min.suisse} en Suisse et ${W.min.france} en France (idéal : ${W.ideal.suisse} + ${W.ideal.france}).`;
+    if (!week) return `${head} Aujourd’hui, vise environ ${Math.ceil((W.ideal.suisse + W.ideal.france) / Math.max(1, daysLeft))} candidatures, la Suisse d’abord.`;
+    if (week.missingSuisse === 0 && week.missingFrance === 0 && week.idealLeft === 0) return `${head} Idéal déjà atteint cette semaine : bravo, tu peux souffler.`;
+    const left = week.missingSuisse + week.missingFrance > 0
+      ? `Il te reste ${[week.missingSuisse > 0 ? `${week.missingSuisse} en Suisse` : '', week.missingFrance > 0 ? `${week.missingFrance} en France` : ''].filter(Boolean).join(' et ')} pour le minimum.`
+      : 'Minimum déjà tenu.';
+    const today = Math.ceil(Math.max(week.missingSuisse + week.missingFrance, week.idealLeft) / Math.max(1, daysLeft));
+    return `${head} ${left} Aujourd’hui, vise environ ${today} candidature${today > 1 ? 's' : ''}${week.missingSuisse > 0 || week.idealLeft > 0 ? ', la Suisse d’abord' : ''}.`;
   };
 
   /** Lundi 00:00 (heure de Paris) de la semaine d'une date. */
@@ -848,8 +913,9 @@ const CandidaturesSheetService = (() => {
   };
 
   /**
-   * Objectif du jour, lu directement dans le tableau (pour le débriefing du soir).
-   * @returns {Object|null} {suisse, france, autre, total, items, target, missingSuisse, missingFrance, week}
+   * Candidatures du jour et objectif de la semaine (lundi à ce soir), lus directement dans le tableau
+   * (pour le débriefing du soir).
+   * @returns {Object|null} {suisse, france, autre, total, items, isWorkDay, daysLeft, week: {…, target, ideal, missingSuisse, missingFrance, idealLeft}}
    */
   const todayProgress = () => {
     const sheet = SpreadsheetApp.openById(sheetId()).getSheetByName(TAB);
@@ -857,10 +923,11 @@ const CandidaturesSheetService = (() => {
     const lines = readLines(sheet);
     const now = new Date();
     const start = dayStart(now);
-    const today = withTarget(countSent(lines, start, start + DAY_MS), 1);
-    const monday = mondayStart(now);
-    today.week = withTarget(countSent(lines, monday, start + DAY_MS), Math.max(1, workDaysBetween(monday, start + DAY_MS)));
+    const today = countSent(lines, start, start + DAY_MS);
+    today.week = withTarget(countSent(lines, mondayStart(now), start + DAY_MS));
+    delete today.week.items;
     today.isWorkDay = isWorkDay(now);
+    today.daysLeft = Math.max(0, workDaysLeft(now) - 1); // jours avec objectif après aujourd'hui
     return today;
   };
 
@@ -877,9 +944,9 @@ const CandidaturesSheetService = (() => {
     return { suisse: c.suisse, france: c.france, autre: c.autre, total: c.total };
   };
 
-  /** Une ligne lisible : « Suisse 2/3 • France 1/3 ». */
+  /** Une ligne lisible : « Suisse 2/4 • France 1/2 (minimum de la semaine ; idéal 6 + 4) ». */
   const progressText = (p) =>
-    `Suisse ${p.suisse}/${p.target.suisse} • France ${p.france}/${p.target.france}${p.autre > 0 ? ` • ${p.autre} sans ville reconnue (remplissez la colonne Ville)` : ''}`;
+    `Suisse ${p.suisse}/${p.target.suisse} • France ${p.france}/${p.target.france} (minimum de la semaine${p.ideal ? ` ; idéal ${p.ideal.suisse} + ${p.ideal.france}` : ''})${p.autre > 0 ? ` • ${p.autre} sans ville reconnue (remplissez la colonne Ville)` : ''}`;
 
   /** Enregistre les chiffres du tableau pour le briefing (lecture rapide à 06:00). */
   const saveView = (sheet) => {
@@ -953,30 +1020,35 @@ const CandidaturesSheetService = (() => {
       })
       .filter(Boolean)
       .slice(0, 2);
-    // Objectif : hier (pour le briefing du matin) et la semaine en cours (pour le bilan du vendredi).
+    // Objectif de la semaine (routine du 22/12/2026) : hier, la semaine en cours et ce qu'il reste à faire.
     const today = dayStart(new Date(now));
-    view.todayGoal = isWorkDay(new Date(now))
-      ? `Objectif d’aujourd’hui : ${Config.JOB_TARGETS.perDay.suisse} en Suisse (${Config.JOB_TARGETS.swissCities.join(', ')}) et ${Config.JOB_TARGETS.perDay.france} en France (environ 30 min autour d’Annemasse).`
-      : 'Aujourd’hui, c’est votre jour off : pas d’objectif de candidatures.';
-    // Dernier jour avec objectif : hier, ou avant-hier quand hier était le jour off (jeudi).
-    let lastDay = new Date(today - DAY_MS / 2);
-    let back = 1;
-    while (!isWorkDay(lastDay) && back < 4) {
-      lastDay = new Date(lastDay.getTime() - DAY_MS);
-      back++;
-    }
-    if (isWorkDay(lastDay)) {
-      const start = dayStart(lastDay);
-      view.yesterday = withTarget(countSent(lines, start, start + DAY_MS), 1);
-      view.yesterday.label = back === 1 ? 'd’hier' : `de ${DAY_NAMES[Number(Utilities.formatDate(lastDay, tz(), 'u'))]}`;
-      delete view.yesterday.items;
-    }
-    // Semaine : du lundi à hier inclus (le briefing part à 06:00, la journée n'a pas commencé).
-    const elapsed = workDaysBetween(mondayStart(new Date(now)), today);
-    if (elapsed > 0) {
-      view.week = withTarget(countSent(lines, mondayStart(new Date(now)), today), elapsed);
-      view.week.days = elapsed;
-      delete view.week.items;
+    if (!isRoutineOn(new Date(now))) {
+      view.paused = true;
+      view.todayGoal = 'Routine emploi en pause pendant que tu organises tes autres plans : pas d’objectif ni de créneau pour l’instant. Les offres continuent d’arriver dans ton tableau.';
+    } else {
+      // Dernier jour avec objectif : hier, ou vendredi quand on est lundi.
+      let lastDay = new Date(today - DAY_MS / 2);
+      let back = 1;
+      while (!isWorkDay(lastDay) && back < 4) {
+        lastDay = new Date(lastDay.getTime() - DAY_MS);
+        back++;
+      }
+      if (isWorkDay(lastDay)) {
+        const start = dayStart(lastDay);
+        view.yesterday = countSent(lines, start, start + DAY_MS);
+        view.yesterday.label = back === 1 ? 'hier' : DAY_NAMES[Number(Utilities.formatDate(lastDay, tz(), 'u'))];
+        delete view.yesterday.items;
+      }
+      // Semaine : du lundi à hier inclus (le briefing part à 06:00, la journée n'a pas commencé).
+      const elapsed = workDaysBetween(mondayStart(new Date(now)), today);
+      if (elapsed > 0) {
+        view.week = withTarget(countSent(lines, mondayStart(new Date(now)), today));
+        view.week.days = elapsed;
+        delete view.week.items;
+      }
+      view.todayGoal = isWorkDay(new Date(now))
+        ? weekGoalText(view.week || null, workDaysLeft(new Date(now)))
+        : 'Aujourd’hui, c’est le week-end : pas d’objectif de candidatures.';
     }
     try {
       PropertiesService.getScriptProperties().setProperty(VIEW_KEY, JSON.stringify(view));
@@ -1010,6 +1082,7 @@ const CandidaturesSheetService = (() => {
     dayCounts,
     progressText,
     isWorkDay,
+    isRoutineOn,
     /** Outils partagés avec OfferMatchService (offres proposées, lettres). */
     sheetTools: Object.freeze({
       open: () => SpreadsheetApp.openById(sheetId()).getSheetByName(TAB),
@@ -1018,6 +1091,9 @@ const CandidaturesSheetService = (() => {
     }),
     // exposés pour les tests locaux
     _countryOf: countryOf,
+    _withTarget: withTarget,
+    _weekGoalText: weekGoalText,
+    _workDaysLeft: workDaysLeft,
     _tidy: tidy,
     _prepareRelances: prepareRelances,
     _countSent: countSent,

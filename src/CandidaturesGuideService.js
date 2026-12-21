@@ -8,7 +8,7 @@
 
 const CandidaturesGuideService = (() => {
   const TAB = 'Comment ça marche';
-  const VERSION = 3;
+  const VERSION = 4;
   const VERSION_KEY = 'CANDIDATURES_GUIDE_VERSION';
   const NAVY = '#1F3A5F';
 
@@ -18,7 +18,7 @@ const CandidaturesGuideService = (() => {
     ['Go', '#E0E7FF', 'Tu veux postuler.', 'Toi', 'Rien : dans les 2 heures, l’assistant écrit la lettre de motivation et des conseils pour ton CV.'],
     ['Lettre prête', '#E0E7FF', 'La lettre t’attend dans Gmail > Brouillons. Les conseils CV sont dans la colonne « Analyse IA ».', 'L’assistant', 'Adapte ton CV, relis la lettre, joins le CV, envoie. Si tu postules sur un site, mets « Postulé » toi-même.'],
     ['À postuler', '#EFF6FF', 'Une offre que tu as trouvée toi-même et que tu veux faire.', 'Toi', 'Postule. L’assistant ajoute des conseils CV dans la colonne « Analyse IA ».'],
-    ['Postulé', '#FFFFFF', 'La candidature est partie. Elle passe en orange après 7 jours sans réponse.', 'L’assistant (mail envoyé repéré) ou toi', 'Attends. Après 7 jours, une relance t’attend dans tes brouillons Gmail.'],
+    ['Postulé', '#FFFFFF', 'La candidature est partie. Elle passe en orange après 10 jours sans réponse.', 'L’assistant (mail envoyé repéré) ou toi', 'Attends. Après 10 jours, une relance t’attend dans tes brouillons Gmail.'],
     ['Relancé', '#FFFFFF', 'Tu as envoyé la relance.', 'L’assistant (dès que la relance part)', 'Attends la réponse.'],
     ['Réponse reçue', '#DBEAFE', 'L’entreprise a répondu.', 'L’assistant', 'Lis le mail (lien dans la colonne « Mail (Gmail) ») et réponds si besoin.'],
     ['Entretien', '#DCFCE7', 'Tu as un entretien.', 'L’assistant ou toi', 'Lis la fiche entretien dans ton briefing du matin (questions probables, points forts, points faibles).'],
@@ -38,7 +38,7 @@ const CandidaturesGuideService = (() => {
     ['Statut', 'Où en est la candidature (voir le tableau des statuts). Liste déroulante.', 'L’assistant et toi'],
     ['Dernière nouvelle', 'Date du dernier mail reçu de l’entreprise.', 'L’assistant'],
     ['Jours sans réponse', 'Calculé tout seul pour « Postulé » et « Relancé ».', 'Automatique'],
-    ['Relance conseillée le', 'Date d’envoi + 7 jours.', 'Automatique'],
+    ['Relance conseillée le', 'Date d’envoi + 10 jours.', 'Automatique'],
     ['Prochaine étape', 'Ce que TU dois faire maintenant pour cette ligne. C’est la colonne la plus utile.', 'L’assistant'],
     ['Ma note (1-5)', 'Ton envie pour ce poste, de 1 (faible) à 5 (très forte).', 'Toi'],
     ['Infos entreprise / Détail de l’offre', 'Ce qu’on sait de l’entreprise et du poste.', 'L’assistant ou toi'],
@@ -55,7 +55,7 @@ const CandidaturesGuideService = (() => {
     ['#FEF9C3', 'Jaune : offre proposée, à toi de décider (« Go » ou rien).'],
     ['#E0E7FF', 'Violet clair : tu as dit « Go », la lettre arrive ou est prête.'],
     ['#EFF6FF', 'Bleu très clair : à postuler.'],
-    ['#FFEDD5', 'Orange : 7 jours ou plus sans réponse, pense à relancer.'],
+    ['#FFEDD5', 'Orange : 10 jours ou plus sans réponse, pense à relancer.'],
     ['#DBEAFE', 'Bleu : l’entreprise a répondu.'],
     ['#DCFCE7', 'Vert : entretien ou offre reçue.'],
     ['#F3F4F6', 'Gris : terminé (refus, sans suite, expirée).']
@@ -67,7 +67,7 @@ const CandidaturesGuideService = (() => {
     '3. Dans ce tableau, mets « Go » sur les offres jaunes qui te plaisent.',
     '4. Dans Gmail > Brouillons : relis chaque lettre. Prends le CV indiqué dans la colonne « Mon CV adapté » (ou demande-le à Claude), joins-le, envoie.',
     '5. Envoie aussi les relances prêtes. Le statut change tout seul.',
-    '6. Objectif : 3 candidatures en Suisse et 3 en France par jour (sauf le jeudi, ton jour off). Le compteur est dans le briefing.'
+    '6. Objectif de la semaine, du lundi au vendredi : au moins 4 candidatures en Suisse et 2 en France (idéal : 6 + 4), la Suisse d’abord. Créneau de 2 heures à 8h dans ton agenda. Le compteur est dans le briefing. Tant que tu organises tes autres plans, la routine est en pause : pas d’objectif ni de créneau.'
   ];
 
   const RULES = [
