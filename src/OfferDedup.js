@@ -171,5 +171,46 @@ const OfferDedup = (() => {
 
   const isCommonWord = (word) => COMMON.has(word);
 
-  return { isCommonWord, compare, unique, keyOf, offerId, hasDirectLink, sameCompany, isUnknownCompany, titleKey, cityKey, rateOf };
+  // --- Lien de l'offre dans un mail d'alerte ----------------------------------
+
+  /**
+   * Part des mots de l'intitulé qu'on retrouve dans le texte d'un lien (0 à 1).
+   * @param {string} title
+   * @param {string} text
+   * @returns {number}
+   */
+  const titleOverlap = (title, text) => {
+    const wanted = titleKey(title, '').split(' ').filter(Boolean);
+    if (wanted.length === 0) return 0;
+    const found = new Set(titleKey(text, '').split(' '));
+    return wanted.filter((w) => found.has(w)).length / wanted.length;
+  };
+
+  /**
+   * Lien d'une offre parmi les liens d'un mail d'alerte.
+   * 1. Le numéro donné par l'IA, s'il pointe vers un lien qui reprend l'intitulé (ou s'il n'y a qu'un lien).
+   * 2. Sinon, le lien dont le texte reprend le plus de mots de l'intitulé (au moins la moitié).
+   * 3. En dernier recours, le numéro de l'IA (intitulé traduit d'une autre langue), ou rien.
+   * @param {Array<{text: string, url: string}>} links
+   * @param {string} title
+   * @param {number} [index] - Numéro du lien choisi par l'IA (à partir de 1), 0 si aucun.
+   * @returns {{text: string, url: string}|null}
+   */
+  const bestLink = (links, title, index) => {
+    const list = links || [];
+    const byIndex = list[(parseInt(index, 10) || 0) - 1] || null;
+    if (byIndex && (list.length === 1 || titleOverlap(title, byIndex.text) >= 0.5)) return byIndex;
+    let best = null;
+    let bestScore = 0;
+    list.forEach((l) => {
+      const score = titleOverlap(title, l.text);
+      if (score > bestScore) {
+        best = l;
+        bestScore = score;
+      }
+    });
+    return best && bestScore >= 0.5 ? best : byIndex;
+  };
+
+  return { isCommonWord, compare, unique, keyOf, offerId, hasDirectLink, sameCompany, isUnknownCompany, titleKey, cityKey, rateOf, titleOverlap, bestLink };
 })();

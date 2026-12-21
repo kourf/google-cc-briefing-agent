@@ -16,12 +16,16 @@
  * En-tête de la lettre : CANDIDATE_NAME, CANDIDATE_PHONE (CANDIDATE_PHONE_FR pour la France), CANDIDATE_EMAIL.
  */
 
-/* global OfferDedup, Config, Utils, GeminiService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
+/* global OfferDedup, Config, Utils, GeminiService, GmailService, CandidaturesSheetService, PropertiesService, GmailApp, Utilities */
 
 const OfferMatchService = (() => {
   const INBOX_KEY = 'OFFERS_INBOX';
   const SEEN_KEY = 'OFFERS_SEEN_V2'; // V2 : les offres notées sans texte (avant le correctif) sont réexaminées
   const MIN_SCORE = 6;
+  /** Offre en priorité basse (brevet, 3-4 ans, anglais courant…) : gardée jusqu'à 1,5 point sous MIN_SCORE. */
+  const LOW_PRIORITY_MARGIN = 1.5;
+  /** Marque écrite dans « Analyse IA » : le briefing range ces offres après les autres. */
+  const LOW_PRIORITY_LABEL = 'Priorité : basse';
   const PER_RUN = 8;
   const LETTERS_PER_RUN = 3;
   const MAX_SEEN = 400;
@@ -231,8 +235,27 @@ const OfferMatchService = (() => {
     const site = siteOf(url);
     if (page.reading === READING.complete) return `Lecture de la fiche : complète (${site}, ${page.text.length} caractères)`;
     if (page.reading === READING.partial) return `Lecture de la fiche : partielle (${site}) — vérifiez sur la page qu’il ne manque rien`;
+    if (!OfferDedup.hasDirectLink(url)) return 'Lecture de la fiche : NON lue (lien de l’offre introuvable dans le mail d’alerte) — analyse faite sur l’extrait du mail, vérifiez l’offre avant de postuler';
     return `Lecture de la fiche : NON lue (${site} bloque la lecture) — analyse faite sur l’extrait du mail, vérifiez la page avant de postuler`;
   };
+
+  /**
+   * Texte de la colonne « Analyse IA » d'une offre notée par l'IA.
+   * @param {Object} a - Analyse (GeminiService.scoreJobOffers).
+   * @param {Object} page - Fiche lue (pour la ligne « Lecture de la fiche »).
+   * @param {string} url
+   * @returns {string}
+   */
+  const analysisText = (a, page, url) =>
+    [
+      a.filtre === 'bas' ? `${LOW_PRIORITY_LABEL} (${a.raisonFiltre || 'exigence en plus'})` : '',
+      `Atouts : ${a.atouts.join(' ; ') || '—'}`,
+      `Manques : ${a.manques.join(' ; ') || 'aucun repéré'}`,
+      `Pièges : ${a.pieges.join(' ; ') || 'aucun repéré'}`,
+      readingLine(page, url)
+    ]
+      .filter(Boolean)
+      .join(' | ');
 
   /**
    * Meilleure fiche d'une ligne du tableau : le lien de l'offre et les autres sites cités dans les notes
@@ -481,6 +504,97 @@ const OfferMatchService = (() => {
     if (expired > 0 || completed > 0) T().saveView(sheet);
     console.log(`Surveillance des offres : ${due.length} vérifiée(s), ${expired} expirée(s), ${completed} complétée(s).`);
     return { checked: due.length, expired, completed };
+  };
+
+  // ---------------------------------------------------------------------------
+  // Liens vers le mail d'alerte au lieu de l'offre (correctif du 21/12/2026)
+  // ---------------------------------------------------------------------------
+
+  const REPAIR_KEY = 'OFFER_LINK_REPAIRS'; // { "n°|threadId": nombre d'essais }
+  const REPAIRS_PER_RUN = 6;
+  const REPAIR_MAX_TRIES = 2;
+
+  /** Identifiant du fil Gmail dans un lien « Détails » de l'assistant (…/dev?id=…), sinon vide. */
+  const threadIdOf = (url) => (String(url || '').match(/script\.google\.com\/macros\/s\/[^?]+\?(?:.*&)?id=([0-9a-f]{10,24})/i) || [])[1] || '';
+
+  /**
+   * Lignes dont le lien mène au mail d'alerte (et pas à l'offre) : relit le mail, retrouve le lien
+   * de l'offre d'après son intitulé (OfferDedup.bestLink), puis relit la fiche. Si la fiche est lisible,
+   * l'IA refait la note et l'analyse avec les règles de tri (priorité basse, à écarter).
+   * Ne change jamais le statut et ne supprime rien. 6 lignes par passage, 2 essais par ligne.
+   * @returns {{repaired: number, rescored: number}|null}
+   */
+  const repairMailLinks = () => {
+    const sheet = T().open();
+    if (!sheet) return null;
+    const { COL, STATUS } = T();
+    const watched = [STATUS.PROPOSED, STATUS.GO, STATUS.LETTER, STATUS.TODO];
+    const memo = readJson(REPAIR_KEY, {});
+    const todo = readRows(sheet)
+      .filter((x) => watched.indexOf(String(x.r[COL.STATUS]).trim()) >= 0 && threadIdOf(x.r[COL.LINK]))
+      .map((x) => Object.assign(x, { memoKey: `${x.r[COL.NUM]}|${threadIdOf(x.r[COL.LINK])}` }))
+      .filter((x) => (memo[x.memoKey] || 0) < REPAIR_MAX_TRIES)
+      .slice(0, REPAIRS_PER_RUN);
+    if (todo.length === 0) return { repaired: 0, rescored: 0 };
+
+    const found = [];
+    todo.forEach((x) => {
+      memo[x.memoKey] = (memo[x.memoKey] || 0) + 1;
+      let links = [];
+      try {
+        const thread = GmailApp.getThreadById(threadIdOf(x.r[COL.LINK]));
+        (thread ? thread.getMessages().slice(0, 3) : []).forEach((m) => {
+          links = links.concat(GmailService.extractJobLinks(m.getBody()));
+        });
+      } catch (error) {
+        console.warn(`Lien de l'offre n°${x.r[COL.NUM]} : mail illisible (${error.message}).`);
+      }
+      const link = OfferDedup.bestLink(links, String(x.r[COL.JOB]), 0);
+      if (link) found.push({ x, url: link.url });
+      else console.log(`Lien de l'offre n°${x.r[COL.NUM]} : introuvable dans le mail d'alerte (essai ${memo[x.memoKey]}).`);
+    });
+    writeJson(REPAIR_KEY, memo);
+    if (found.length === 0) return { repaired: 0, rescored: 0 };
+
+    const pages = fetchPages(found.map((f) => ({ url: f.url })));
+    const readable = found.filter((f, i) => pages[i].reading !== READING.none);
+    const analyses = readable.length > 0
+      ? GeminiService.scoreJobOffers(`${profileText()}\n\nPOSTES VISÉS : ${Config.JOB_PROFILE.targets}`, readable.map((f) => {
+        const page = pages[found.indexOf(f)];
+        return { title: String(f.x.r[COL.JOB]), company: String(f.x.r[COL.COMPANY]), location: String(f.x.r[COL.CITY]), text: page.text };
+      })) || []
+      : [];
+    let rescored = 0;
+    let repaired = 0;
+    found.forEach((f, i) => {
+      const { x, url } = f;
+      const page = pages[i];
+      const updates = { [COL.LINK]: url };
+      const oldAnalysis = String(x.r[COL.ANALYSIS]);
+      const cvPart = (oldAnalysis.match(/CV à adapter : [^|]+/) || [])[0] || '';
+      const a = analyses.find((y) => readable[y.index - 1] === f);
+      if (!a && page.reading !== READING.none) {
+        // Fiche lisible mais IA indisponible : rien n'est changé, nouvel essai au prochain passage.
+        memo[f.x.memoKey] = Math.max(0, (memo[f.x.memoKey] || 1) - 1);
+        return;
+      }
+      if (a) {
+        rescored++;
+        updates[COL.SCORE] = a.note;
+        const verdict = a.filtre === 'ecarter' ? `Filtre : à écarter (${a.raisonFiltre || 'critère éliminatoire'}) | ` : '';
+        updates[COL.ANALYSIS] = `${verdict}${analysisText(a, page, url)}${cvPart ? ` | ${cvPart.trim()}` : ''}`;
+        if (OfferDedup.isUnknownCompany(x.r[COL.COMPANY]) && page.company) updates[COL.COMPANY] = page.company;
+      } else {
+        // Fiche illisible (site qui bloque les robots) : le lien est quand même réparé, l'ancienne analyse reste.
+        updates[COL.ANALYSIS] = oldAnalysis.replace(/Lecture de la fiche : NON lue[^|]*/, readingLine(page, url));
+      }
+      Object.keys(updates).forEach((c) => sheet.getRange(x.line, Number(c) + 1).setValue(updates[c]));
+      console.log(`Lien de l'offre réparé n°${x.r[COL.NUM]} : ${siteOf(url)}${a ? `, nouvelle note ${a.note}/10${a.filtre !== 'normal' ? ` (${a.filtre} : ${a.raisonFiltre})` : ''}` : ', fiche illisible'}.`);
+      repaired++;
+    });
+    writeJson(REPAIR_KEY, memo);
+    if (repaired > 0) T().saveView(sheet);
+    return { repaired, rescored };
   };
 
   // ---------------------------------------------------------------------------
@@ -756,7 +870,14 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
         o.location = lieu;
         o.zone = place || (/jobup|jobs\.ch|jobscout/i.test(o.url || '') ? 'suisse' : '');
       }
-      if (a.note < MIN_SCORE) {
+      // Règles de tri choisies par l'utilisateur le 21/12/2026 (GeminiService.scoreJobOffers, champ « filtre »).
+      if (a.filtre === 'ecarter') {
+        console.log(`Offre écartée (filtre : ${a.raisonFiltre || 'critère éliminatoire'}) : ${o.title} — ${o.company || 'entreprise inconnue'}.`);
+        return;
+      }
+      // Priorité basse (brevet, 3-4 ans, anglais courant…) : gardée même un peu sous le seuil, en bas de liste.
+      const floor = a.filtre === 'bas' ? MIN_SCORE - LOW_PRIORITY_MARGIN : MIN_SCORE;
+      if (a.note < floor) {
         console.log(`Offre écartée (${a.note}/10) : ${o.title} — ${o.company || 'entreprise inconnue'}. ${a.verdict}`);
         return;
       }
@@ -785,14 +906,9 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
       out[COL.DETAIL] = a.competencesRequises.length > 0 ? `Compétences demandées : ${a.competencesRequises.join(', ')}` : '';
       out[COL.ORIGIN] = 'Offre proposée (IA)';
       out[COL.SCORE] = a.note;
-      out[COL.ANALYSIS] = [
-        `Atouts : ${a.atouts.join(' ; ') || '—'}`,
-        `Manques : ${a.manques.join(' ; ') || 'aucun repéré'}`,
-        `Pièges : ${a.pieges.join(' ; ') || 'aucun repéré'}`,
-        readingLine(page, o.url)
-      ].join(' | ');
+      out[COL.ANALYSIS] = analysisText(a, page, o.url);
       toAppend.push(out);
-      if (a.note >= ALERT_SCORE) hot.push({ out, verdict: a.verdict, reading: readingLine(page, o.url) });
+      if (a.note >= ALERT_SCORE && a.filtre !== 'bas') hot.push({ out, verdict: a.verdict, reading: readingLine(page, o.url) });
     });
 
     if (toAppend.length > 0) {
@@ -996,6 +1112,12 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
     } catch (error) {
       console.warn(`Fiches entretien : ${error.message}`);
     }
+    let links = null;
+    try {
+      links = repairMailLinks();
+    } catch (error) {
+      console.warn(`Liens des offres : ${error.message}`);
+    }
     let checks = null;
     try {
       checks = checkProposals();
@@ -1008,12 +1130,13 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
     } catch (error) {
       console.warn(`Doublons du tableau : ${error.message}`);
     }
-    return { proposed, learning, letters, cv, interviews, checks, duplicates };
+    return { proposed, learning, letters, cv, interviews, links, checks, duplicates };
   };
 
   return {
     remember,
     propose,
+    repairMailLinks,
     checkProposals,
     foldDuplicates,
     learnFromLetters,
@@ -1029,6 +1152,8 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
     _pageInfo: pageInfo,
     _readableUrl: readableUrl,
     _readingLine: readingLine,
+    _threadIdOf: threadIdOf,
+    _analysisText: analysisText,
     _fetchPages: fetchPages,
     _isClosedPage: isClosedPage,
     _isGone: isGone,

@@ -8,7 +8,7 @@
 
 const CandidaturesGuideService = (() => {
   const TAB = 'Comment ça marche';
-  const VERSION = 2;
+  const VERSION = 3;
   const VERSION_KEY = 'CANDIDATURES_GUIDE_VERSION';
   const NAVY = '#1F3A5F';
 
@@ -45,8 +45,8 @@ const CandidaturesGuideService = (() => {
     ['Notes', 'Le journal de la ligne : date de proposition, lettre préparée, changements automatiques. Tu peux écrire dedans.', 'L’assistant et toi'],
     ['Origine', 'D’où vient la ligne : « Offre proposée (IA) », « Site d’emploi (auto) », « Gmail (auto) », « Saisie manuelle ».', 'L’assistant'],
     ['Mail (Gmail)', 'Lien vers le mail de la candidature.', 'L’assistant'],
-    ['Note IA /10', 'À quel point l’offre colle à ton CV. 8/10 ou plus : tu reçois tout de suite un mail « Offre à saisir ».', 'L’assistant'],
-    ['Analyse IA', 'Atouts, manques et pièges de l’offre. Puis « Lecture de la fiche » (offre lue en entier ou non) et « CV à adapter » (titre conseillé, 3 points à mettre en haut, mots de l’offre à reprendre).', 'L’assistant'],
+    ['Note IA /10', 'À quel point l’offre colle à ton CV. 8/10 ou plus : tu reçois tout de suite un mail « Offre à saisir » (sauf offre en priorité basse).', 'L’assistant'],
+    ['Analyse IA', 'Atouts, manques et pièges de l’offre. « Priorité : basse » au début = offre gardée mais proposée après les autres (brevet fédéral demandé, 3 ou 4 ans d’expérience, anglais courant exigé, métier spécialisé jamais fait). Les offres avec allemand obligatoire, poste senior ou 5 ans d’expérience ne te sont plus proposées. Puis « Lecture de la fiche » (offre lue en entier ou non) et « CV à adapter » (titre conseillé, 3 points à mettre en haut, mots de l’offre à reprendre).', 'L’assistant'],
     ['Mon CV adapté', 'Le CV fait exprès pour cette offre : son nom et son dossier sur ton PC (OneDrive > … > cv-prive > sortie). Dans ce dossier, le fichier « A-LIRE.txt » dit ce qui a été adapté et ce que l’offre demande en plus.', 'Claude (sur ton PC)']
   ];
 

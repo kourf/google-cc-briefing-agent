@@ -491,6 +491,57 @@ const Utils = (() => {
     return `${base}?id=${encodeURIComponent(String(threadId).trim())}`;
   };
 
+  /** Paramètres d'un lien de suivi qui contiennent l'adresse de destination. */
+  const REDIRECT_PARAMS = /^(?:url|u|q|redirect|redirect_url|redirecturl|target|dest|destination|link)$/i;
+
+  /**
+   * Adresse cachée dans un lien de suivi, en une étape (sans connexion Internet).
+   * - Indeed (cts.indeed.com/v3/…) : l'adresse est rangée, compressée (gzip + base64), dans le lien lui-même.
+   * - Redirections classiques : ?url=…, ?u=…, ?q=…, ?redirect=…, ?target=…
+   * @param {string} url
+   * @returns {string} Adresse trouvée, ou vide.
+   */
+  const unwrapOnce = (url) => {
+    const indeed = url.match(/^https?:\/\/cts\.indeed\.[a-z.]+\/v\d+\/([A-Za-z0-9_-]{20,})/i);
+    if (indeed) {
+      try {
+        const packed = indeed[1] + '='.repeat((4 - (indeed[1].length % 4)) % 4);
+        const blob = Utilities.newBlob(Utilities.base64DecodeWebSafe(packed), 'application/x-gzip');
+        const target = String((JSON.parse(Utilities.ungzip(blob).getDataAsString()) || {}).u || '');
+        if (/^https?:\/\//i.test(target)) return target;
+      } catch {}
+      return '';
+    }
+    const query = (url.split('#')[0].split('?')[1] || '').split('&');
+    for (const part of query) {
+      const eq = part.indexOf('=');
+      if (eq < 1 || !REDIRECT_PARAMS.test(part.slice(0, eq))) continue;
+      let value = part.slice(eq + 1);
+      try {
+        value = decodeURIComponent(value.replace(/\+/g, ' '));
+      } catch {}
+      if (/^https?:\/\//i.test(value)) return value;
+    }
+    return '';
+  };
+
+  /**
+   * Lien direct d'une offre d'emploi, même caché derrière un lien de suivi (Indeed, redirections).
+   * Les liens Indeed sont ramenés à la fiche de l'offre : https://xx.indeed.com/viewjob?jk=…
+   * @param {string} url
+   * @returns {string} Le lien direct, ou le lien d'origine s'il n'y a rien à déballer.
+   */
+  const unwrapTrackingUrl = (url) => {
+    let u = String(url || '').trim();
+    for (let hop = 0; hop < 3; hop++) {
+      const next = unwrapOnce(u);
+      if (!next || next === u) break;
+      u = next;
+    }
+    const indeedJob = u.match(/^https?:\/\/([a-z.]*indeed\.[a-z.]+)\/(?:rc\/clk|pagead\/clk|viewjob|m\/viewjob)\?(?:.*&)?(?:jk|vjk)=([0-9a-f]{8,})/i);
+    return indeedJob ? `https://${indeedJob[1].toLowerCase()}/viewjob?jk=${indeedJob[2].toLowerCase()}` : u;
+  };
+
   /**
    * URL de la vue « jour » de Google Calendar (évite les erreurs HTTP 500 des identifiants bruts).
    * @param {Date} date - Date de l'événement.
@@ -673,6 +724,7 @@ const Utils = (() => {
     okText,
     buildGmailUrl,
     buildEmailDetailsUrl,
+    unwrapTrackingUrl,
     dayNumber,
     phoneDigits,
     telHref,

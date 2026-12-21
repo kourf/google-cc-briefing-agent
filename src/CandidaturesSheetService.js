@@ -915,11 +915,13 @@ const CandidaturesSheetService = (() => {
         const reading = (String(r[COL.ANALYSIS]).match(/Lecture de la fiche : (complète|partielle|NON lue)/) || [])[1] || '';
         return {
           label: label(r), city: String(r[COL.CITY]).trim(), score: Number(r[COL.SCORE]) || 0, url: String(r[COL.LINK]).trim(),
+          // Priorité basse (brevet, 3-4 ans, anglais courant…) : proposée après les autres (OfferMatchService).
+          low: /Priorité : basse|Filtre : à écarter/.test(String(r[COL.ANALYSIS])),
           // Signalé dans le briefing quand l'analyse ne repose pas sur la fiche entière.
           warning: reading === 'partielle' ? 'fiche lue en partie' : reading === 'NON lue' ? 'fiche non lue, vérifiez la page' : ''
         };
       })
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => (a.low === b.low ? b.score - a.score : a.low ? 1 : -1));
     view.proposals = proposals.slice(0, 6);
     view.proposalsCount = proposals.length;
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);

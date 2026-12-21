@@ -331,7 +331,8 @@ const GeminiService = (() => {
   const attachJobOffers = (msg, rawOffers) =>
     (rawOffers || [])
       .map((o) => {
-        const link = (msg.jobLinks || [])[(parseInt(o.linkIndex, 10) || 0) - 1];
+        // Lien de l'offre : numéro donné par l'IA, contrôlé et corrigé d'après l'intitulé (OfferDedup.bestLink).
+        const link = OfferDedup.bestLink(msg.jobLinks || [], o.title, o.linkIndex);
         return {
           title: Utils.sanitizeText(o.title),
           company: Utils.sanitizeText(o.company),
@@ -1166,7 +1167,18 @@ const GeminiService = (() => {
       '- "manques" : 0 à 3 exigences que le profil ne montre pas.',
       '- "pieges" : 0 à 2 points de vigilance (langue exigée, déplacement, intérim déguisé, offre floue…).',
       '- "verdict" : 1 phrase qui résume s\'il faut postuler et pourquoi.',
+      '- "filtre" : "normal", "bas" (offre gardée mais proposée après les autres) ou "ecarter" (ne pas proposer), selon les RÈGLES DE TRI ci-dessous.',
+      '- "raisonFiltre" : si "bas" ou "ecarter", la raison en quelques mots (ex. « allemand obligatoire », « brevet fédéral demandé ») ; sinon vide.',
       CONTACT_RULES,
+      '',
+      'RÈGLES DE TRI (choix du candidat) :',
+      '- Brevet fédéral demandé (obligatoire ou souhaité) : "bas". Le DCG du candidat y est comparable : ne baisse pas la note sous 6 pour cette seule raison.',
+      '- Allemand (ou autre langue que le français et l\'anglais) OBLIGATOIRE pour travailler (courant, B2, C1, « stilsicher », « fliessend », parfaite maîtrise) : "ecarter". Si la langue est seulement un atout ou un plus : "normal".',
+      '- Expérience : poste « senior » ou 5 ans d\'expérience et plus exigés : "ecarter". 3 ou 4 ans exigés (y compris « 3 ans en Suisse ») : "bas".',
+      '- Anglais courant, B2, C1, « parfait » ou « fluent » exigé (le candidat a B1) : "bas". Ne lui prête jamais un meilleur niveau.',
+      '- Métier spécialisé que le candidat n\'a jamais exercé (comptabilité immobilière, régie, PPE, fiscaliste, audit informatique) : "bas" ; si l\'offre exige des années dans ce métier précis (ex. « 3 ans en régie ») : "ecarter".',
+      '- Temps partiel ou temps plein : aucune différence, les deux conviennent.',
+      '- Plusieurs raisons : "ecarter" l\'emporte sur "bas". Si le texte manque, décide d\'après l\'intitulé seulement quand il est clair (ex. « senior »), sinon "normal".',
       '',
       `PROFIL DU CANDIDAT :\n${profile}`,
       '',
@@ -1193,10 +1205,12 @@ const GeminiService = (() => {
               manques: { type: 'ARRAY', items: { type: 'STRING' } },
               pieges: { type: 'ARRAY', items: { type: 'STRING' } },
               verdict: { type: 'STRING' },
+              filtre: { type: 'STRING', description: "normal, bas ou ecarter" },
+              raisonFiltre: { type: 'STRING' },
               ...CONTACT_SCHEMA
             },
-            required: ['index', 'note', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict'],
-            propertyOrdering: ['index', 'note', 'lieu', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict', 'contactNom', 'contactFonction', 'contactEmail']
+            required: ['index', 'note', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict', 'filtre'],
+            propertyOrdering: ['index', 'note', 'lieu', 'contrat', 'competencesRequises', 'atouts', 'manques', 'pieges', 'verdict', 'filtre', 'raisonFiltre', 'contactNom', 'contactFonction', 'contactEmail']
           }
         }
       },
@@ -1215,6 +1229,8 @@ const GeminiService = (() => {
         manques: cleanList(a.manques, 3),
         pieges: cleanList(a.pieges, 2),
         verdict: Utils.sanitizeText(a.verdict || ''),
+        filtre: ['bas', 'ecarter'].includes(a.filtre) ? a.filtre : 'normal',
+        raisonFiltre: Utils.sanitizeText(a.raisonFiltre || ''),
         contact: cleanContact(a)
       }));
   };
