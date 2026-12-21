@@ -86,7 +86,7 @@ const Config = (() => {
     // Rappel la veille d'une échéance de dossier : envoyé entre ces heures (jamais la nuit).
     DEADLINE_ALERT_FROM_HOUR: 12,
     DEADLINE_ALERT_TO_HOUR: 20,
-    // Candidatures : relance proposée après ce nombre de jours sans réponse (choix de l'utilisateur du 22/12/2026).
+    // Candidatures : relance proposée après ce nombre de jours sans réponse (choix de l'utilisateur du 21/12/2026).
     JOB_APPLICATION_RELANCE_DAYS: 10
   });
 
@@ -219,7 +219,7 @@ const Config = (() => {
   });
 
   /**
-   * Routine emploi choisie par l'utilisateur le 22/12/2026 :
+   * Routine emploi choisie par l'utilisateur le 21/12/2026 :
    * - routineStart : premier jour de la routine (« AAAA-MM-JJ »). Vide = routine en pause (l'utilisateur organise
    *   d'abord tous ses autres plans). En pause : ni objectif, ni créneau dans l'agenda ; les offres et les relances continuent.
    * - weekly : objectif de la semaine, la Suisse d'abord. Minimum 6 (4 Suisse + 2 France), idéal 10 (6 + 4).

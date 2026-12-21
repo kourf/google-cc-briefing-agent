@@ -6,7 +6,7 @@
  *   - les candidatures envoyées par mail depuis l'un des comptes de l'utilisateur ;
  *   - les accusés de réception des sites d'emploi (« Votre candidature a bien été reçue ») ;
  *   - les réponses : refus, demande d'entretien, autre réponse.
- * Après JOB_APPLICATION_RELANCE_DAYS jours (10 depuis le 22/12/2026) sans réponse à une candidature envoyée par mail, un mail de relance est préparé
+ * Après JOB_APPLICATION_RELANCE_DAYS jours (10 depuis le 21/12/2026) sans réponse à une candidature envoyée par mail, un mail de relance est préparé
  * dans les Brouillons Gmail (jamais envoyé : l'utilisateur le relit et l'envoie lui-même).
  * Tourne dans preparerSuivisAutomatiques (toutes les 2 heures) ; le briefing relit la mémoire.
  *

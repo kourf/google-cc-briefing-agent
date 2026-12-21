@@ -479,7 +479,7 @@ const CandidaturesSheetService = (() => {
   };
 
   /**
-   * Quand le délai de relance change (7 -> 10 jours le 22/12/2026) : formules « Relance conseillée le »
+   * Quand le délai de relance change (7 -> 10 jours le 21/12/2026) : formules « Relance conseillée le »
    * et couleur orange réécrites une seule fois sur tout le tableau, et l'ancien texte « après 7 jours » mis à jour.
    */
   const RELANCE_DAYS_KEY = 'SHEET_RELANCE_DAYS';
@@ -797,7 +797,7 @@ const CandidaturesSheetService = (() => {
   };
 
   // ---------------------------------------------------------------------------
-  // Objectif de la semaine (22/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi
+  // Objectif de la semaine (21/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi
   // ---------------------------------------------------------------------------
 
   /** Statuts qui prouvent que la candidature est partie. */
@@ -1020,7 +1020,7 @@ const CandidaturesSheetService = (() => {
       })
       .filter(Boolean)
       .slice(0, 2);
-    // Objectif de la semaine (routine du 22/12/2026) : hier, la semaine en cours et ce qu'il reste à faire.
+    // Objectif de la semaine (routine du 21/12/2026) : hier, la semaine en cours et ce qu'il reste à faire.
     const today = dayStart(new Date(now));
     if (!isRoutineOn(new Date(now))) {
       view.paused = true;

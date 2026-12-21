@@ -179,7 +179,7 @@ const EveningDebriefService = (() => {
       text.push('');
     }
 
-    // 3 bis. Objectif de la semaine (routine du 22/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi.
+    // 3 bis. Objectif de la semaine (routine du 21/12/2026) : au moins 4 Suisse + 2 France, idéal 6 + 4, du lundi au vendredi.
     let goal = null;
     const isWorkDay = CandidaturesSheetService.isWorkDay(now); // routine lancée, ni samedi ni dimanche
     if (isWorkDay) {

@@ -1,7 +1,7 @@
 /**
  * @fileoverview Créneau « Candidatures » de 2 heures posé chaque matin dans l'agenda (bloc de temps).
  *
- * - Routine du 22/12/2026 : du lundi au vendredi, 2 heures à partir de 8h (Config.JOB_TARGETS.blockHour / blockMinutes),
+ * - Routine du 21/12/2026 : du lundi au vendredi, 2 heures à partir de 8h (Config.JOB_TARGETS.blockHour / blockMinutes),
  *   seulement quand la routine emploi est lancée (Config.JOB_TARGETS.routineStart).
  * - Préparé par le briefing de 06:00, seulement un jour avec objectif et seulement s'il y a quelque chose à faire
  *   (lettre prête, offre proposée, relance prête, offre à postuler).
