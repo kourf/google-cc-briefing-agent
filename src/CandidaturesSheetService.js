@@ -669,7 +669,7 @@ const CandidaturesSheetService = (() => {
   /**
    * Ménage automatique :
    * - « Postulé » ou « Relancé » sans aucune nouvelle depuis 60 jours -> « Sans suite » ;
-   * - « Proposée » sans « Go » depuis 14 jours -> « Expirée ».
+   * - « Proposée » sans « Go » depuis 14 jours -> « Expirée » (jamais pendant la pause de la routine emploi).
    * Une note explique chaque changement. Une réponse qui arrive plus tard remet la candidature à jour toute seule.
    */
   const tidy = (sheet, rows) => {
@@ -691,7 +691,11 @@ const CandidaturesSheetService = (() => {
       } else if (status === STATUS.PROPOSED) {
         const m = notes.match(/Proposée le (\d{1,2}\/\d{1,2})/);
         const ref = m ? toDate(m[1]) : null;
-        if (!ref || now - ref.getTime() < PROPOSAL_EXPIRY_DAYS * DAY_MS) continue;
+        // Routine en pause : une offre n'expire que si le site la retire (OfferMatchService.checkProposals).
+        // Au redémarrage, les 14 jours repartent du premier jour de la routine.
+        if (!ref || !isRoutineOn(new Date(now))) continue;
+        const from = Math.max(ref.getTime(), new Date(`${String(Config.JOB_TARGETS.routineStart).trim()}T00:00:00`).getTime() || 0);
+        if (now - from < PROPOSAL_EXPIRY_DAYS * DAY_MS) continue;
         next = STATUS.EXPIRED;
         note = `Passée en « Expirée » le ${stamp} : pas de « Go » en ${PROPOSAL_EXPIRY_DAYS} jours. Remettez « Go » si l’offre est encore en ligne.`;
         expired++;
