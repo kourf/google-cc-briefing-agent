@@ -538,8 +538,38 @@ const Utils = (() => {
       if (!next || next === u) break;
       u = next;
     }
-    const indeedJob = u.match(/^https?:\/\/([a-z.]*indeed\.[a-z.]+)\/(?:rc\/clk|pagead\/clk|viewjob|m\/viewjob)\?(?:.*&)?(?:jk|vjk)=([0-9a-f]{8,})/i);
+    const indeedJob = u.match(/^https?:\/\/([a-z.]*indeed\.[a-z.]+)\/(?:rc\/clk(?:\/dl)?|pagead\/clk(?:\/dl)?|viewjob|m\/viewjob)\?(?:.*&)?(?:jk|vjk)=([0-9a-f]{8,})/i);
     return indeedJob ? `https://${indeedJob[1].toLowerCase()}/viewjob?jk=${indeedJob[2].toLowerCase()}` : u;
+  };
+
+  /** Liens « compteur de clics » des alertes emploi : l'adresse de l'offre n'est connue qu'en suivant la redirection. */
+  const CLICK_TRACKER = /^https:\/\/(?:emails\.hellowork\.com\/clic\/|click\.em\.page\.com\/\?|[a-z]{2}\.indeed\.com\/pagead\/clk)/i;
+  const isClickTracker = (url) => CLICK_TRACKER.test(String(url || ''));
+
+  /**
+   * Adresse réelle derrière des liens « compteur de clics » (3 redirections au plus, sans ouvrir la page finale).
+   * @param {Array<string>} urls
+   * @returns {Array<string>} Adresse trouvée (sans paramètres de suivi), ou vide si elle reste cachée.
+   */
+  const resolveClickTrackers = (urls) => {
+    const current = (urls || []).map(String);
+    for (let hop = 0; hop < 3; hop++) {
+      const todo = current.map((u, i) => ({ u, i })).filter((x) => isClickTracker(x.u));
+      if (todo.length === 0) break;
+      const responses = fetchUrlsSafely(todo.map((x) => ({ url: x.u, followRedirects: false })), { budgetMs: 10000, reserveMs: 90000 });
+      todo.forEach((x, k) => {
+        let next = '';
+        try {
+          const headers = responses[k] ? responses[k].getHeaders() : {};
+          next = String(headers.Location || headers.location || '').trim();
+        } catch {}
+        current[x.i] = /^https:\/\//i.test(next) ? unwrapTrackingUrl(next) : '';
+      });
+    }
+    return current.map((u) => {
+      if (!u || isClickTracker(u)) return '';
+      return /(?:hellowork\.com|michaelpage\.[a-z.]+|pagepersonnel\.[a-z.]+)\//i.test(u) ? u.split(/[?#]/)[0] : u;
+    });
   };
 
   /**
@@ -725,6 +755,8 @@ const Utils = (() => {
     buildGmailUrl,
     buildEmailDetailsUrl,
     unwrapTrackingUrl,
+    isClickTracker,
+    resolveClickTrackers,
     dayNumber,
     phoneDigits,
     telHref,

@@ -96,13 +96,22 @@ const OfferMatchService = (() => {
    * @param {Array<{title: string, company: string, location: string, url: string}>} offers
    * @returns {number} Nombre d'offres ajoutées.
    */
-  const remember = (offers) => {
+  const remember = (rawOffers) => {
+    // Liens « compteur de clics » (HelloWork, Michael Page) : adresse réelle cherchée pour les offres des villes visées.
+    const offers = (rawOffers || []).filter(Boolean).map((o) => Object.assign({}, o));
+    const hidden = offers.filter((o) => Utils.isClickTracker(o.url));
+    const wanted = hidden.filter((o) => zoneOf(o));
+    const real = wanted.length > 0 ? Utils.resolveClickTrackers(wanted.map((o) => o.url)) : [];
+    hidden.forEach((o) => {
+      o.url = real[wanted.indexOf(o)] || o.mailUrl || o.emailUrl || '';
+    });
+    if (wanted.length > 0) console.log(`Liens cachés des alertes : ${real.filter(Boolean).length} adresse(s) trouvée(s) sur ${wanted.length} (${[...new Set(real.filter(Boolean).map(siteOf))].join(', ') || 'aucune'}).`);
     const seen = new Set(readJson(SEEN_KEY, []));
     let inbox = readJson(INBOX_KEY, []);
     const keys = new Set(inbox.map((o) => o.key));
     let added = 0;
-    (offers || []).forEach((o) => {
-      if (!o || !o.title) return;
+    offers.forEach((o) => {
+      if (!o.title) return;
       // Sans ville écrite, une offre d'un site d'emploi est gardée : l'IA lira le lieu dans la page ou le mail.
       const unknownPlace = !String(o.location || '').trim() && JOB_SITES.test(`${o.url || ''} ${o.source || ''}`);
       const zone = zoneOf(o) || (unknownPlace ? 'inconnue' : null);
@@ -515,7 +524,7 @@ const OfferMatchService = (() => {
   // Liens vers le mail d'alerte au lieu de l'offre (correctif du 21/12/2026)
   // ---------------------------------------------------------------------------
 
-  const REPAIR_KEY = 'OFFER_LINK_REPAIRS'; // { "n°|threadId": nombre d'essais }
+  const REPAIR_KEY = 'OFFER_LINK_REPAIRS_V2'; // { "n°|threadId": nombre d'essais }
   const REPAIRS_PER_RUN = 6;
   const REPAIR_MAX_TRIES = 2;
 
@@ -546,17 +555,20 @@ const OfferMatchService = (() => {
     todo.forEach((x) => {
       memo[x.memoKey] = (memo[x.memoKey] || 0) + 1;
       let links = [];
+      let from = 'mail introuvable';
       try {
         const thread = GmailApp.getThreadById(threadIdOf(x.r[COL.LINK]));
         (thread ? thread.getMessages().slice(0, 3) : []).forEach((m) => {
-          links = links.concat(GmailService.extractJobLinks(m.getBody()));
+          from = GmailService.senderAddress(m.getFrom()).split('@')[1] || '';
+          links = links.concat(GmailService.extractJobLinks(m.getBody(), 60));
         });
       } catch (error) {
         console.warn(`Lien de l'offre n°${x.r[COL.NUM]} : mail illisible (${error.message}).`);
       }
       const link = OfferDedup.bestLink(links, String(x.r[COL.JOB]), 0);
-      if (link) found.push({ x, url: link.url });
-      else console.log(`Lien de l'offre n°${x.r[COL.NUM]} : introuvable dans le mail d'alerte (essai ${memo[x.memoKey]}).`);
+      if (link && Utils.isClickTracker(link.url)) link.url = Utils.resolveClickTrackers([link.url])[0];
+      if (link && link.url) found.push({ x, url: link.url });
+      else console.log(`Lien de l'offre n°${x.r[COL.NUM]} : introuvable dans le mail d'alerte (${from}, ${links.length} lien(s) d'offre, essai ${memo[x.memoKey]}).`);
     });
     writeJson(REPAIR_KEY, memo);
     if (found.length === 0) return { repaired: 0, rescored: 0 };

@@ -35,7 +35,7 @@ const GmailService = (() => {
   };
 
   /** Chemins d'URL typiques d'une offre d'emploi (LinkedIn, Indeed, Jobup, Meteojob, HelloWork, Apec, Michael Page…). */
-  const JOB_LINK_PATTERN = /\/jobs?\/view\/|\/viewjob|\/jobs\/\d{5,}|\/emplois?\/|\/offres?[-_/]|\/offre-d-emploi|\/job-detail|\/stellen|\/stelle\/|\/vacanc|\/annonce|jobup\.ch\/[a-z]{2}\/|\/detail\//i;
+  const JOB_LINK_PATTERN = /\/job\/|\/jobs?\/view\/|\/viewjob|\/jobs\/\d{5,}|\/emplois?\/|\/offres?[-_/]|\/offre-d-emploi|\/job-detail|\/stellen|\/stelle\/|\/vacanc|\/annonce|jobup\.ch\/[a-z]{2}\/|\/detail\//i;
   const MAX_JOB_LINKS_PER_EMAIL = 15;
   /** Boutons qui mènent à l'offre sans en donner l'intitulé (« Voir l'emploi », « Postuler »…). */
   const GENERIC_LINK_TEXT = /^(?:voir l['’](?:emploi|offre|annonce)|voir (?:le poste|l['’]offre d['’]emploi)|en savoir plus|postuler(?: maintenant)?|candidater|je postule|view job|apply(?: now)?|d[ée]tails?)$/i;
@@ -56,13 +56,16 @@ const GmailService = (() => {
     for (const m of String(html || '').matchAll(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
       let url = Utils.unwrapTrackingUrl(Utils.decodeHtmlEntities(m[1]).trim());
       const text = Utils.stripMarkup(m[2]).replace(/\s+/g, ' ').trim();
-      if (!/^https?:\/\//i.test(url) || !JOB_LINK_PATTERN.test(url)) continue;
+      const tracker = Utils.isClickTracker(url);
+      if (!/^https?:\/\//i.test(url) || !(tracker || JOB_LINK_PATTERN.test(url))) continue;
+      // Un compteur de clics ne dit pas où il mène : seul un lien qui porte l'intitulé de l'offre est utile.
+      if (tracker && GENERIC_LINK_TEXT.test(text)) continue;
       // Boutons du site (« Voir ma candidature », « Vers le profil ») : ce ne sont pas des offres.
       if (/\/(?:application|inscription|compte|connexion|login|profil)\//i.test(url.split('?')[0]) || /voir ma candidature|vers le profil|toutes les recommandations|afficher (?:toutes )?les offres/i.test(text)) continue;
       if (text.length < 6 || text.length > 160 || /désabonn|unsubscribe|voir toutes|see all|paramètres|settings|afficher plus/i.test(text)) continue;
       const linkedIn = url.match(/linkedin\.com\/(?:comm\/)?jobs\/view\/(\d+)/i);
       if (linkedIn) url = `https://www.linkedin.com/jobs/view/${linkedIn[1]}`;
-      const key = /indeed\./i.test(url) ? url : url.split('?')[0];
+      const key = tracker || /indeed\./i.test(url) ? url : url.split('?')[0];
       const known = byKey.get(key);
       if (known) {
         if (GENERIC_LINK_TEXT.test(known.text) && !GENERIC_LINK_TEXT.test(text)) known.text = text;

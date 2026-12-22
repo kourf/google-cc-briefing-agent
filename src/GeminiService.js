@@ -1253,6 +1253,7 @@ const GeminiService = (() => {
           company: Utils.sanitizeText(o.company || ''),
           location: Utils.sanitizeText(o.location || ''),
           url: link ? link.url : mail.detailsUrl,
+          mailUrl: mail.detailsUrl,
           context: Utils.sanitizeText(o.extrait || ''),
           source: mail.sender
         };
