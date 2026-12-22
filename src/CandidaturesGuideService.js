@@ -8,13 +8,13 @@
 
 const CandidaturesGuideService = (() => {
   const TAB = 'Comment ça marche';
-  const VERSION = 4;
+  const VERSION = 5;
   const VERSION_KEY = 'CANDIDATURES_GUIDE_VERSION';
   const NAVY = '#1F3A5F';
 
   /** Statut -> [couleur de la ligne, ce que ça veut dire, qui le met, ce que tu fais]. */
   const STATUSES = [
-    ['Proposée', '#FEF9C3', 'L’assistant a trouvé cette offre dans tes alertes emploi, l’a lue en entier et l’a notée 6/10 ou plus.', 'L’assistant', 'Lis la note et l’analyse. Si elle te plaît, mets « Go ». Sinon, ne fais rien : elle passera seule en « Expirée » au bout de 14 jours.'],
+    ['Proposée', '#FEF9C3', 'L’assistant a trouvé cette offre dans tes alertes emploi, l’a lue en entier et l’a notée 6/10 ou plus.', 'L’assistant', 'Lis la note et l’analyse. Si elle te plaît, mets « Go ». Sinon, ne fais rien : elle passera seule en « Expirée » au bout de 14 jours (jamais pendant une pause de la routine).'],
     ['Go', '#E0E7FF', 'Tu veux postuler.', 'Toi', 'Rien : dans les 2 heures, l’assistant écrit la lettre de motivation et des conseils pour ton CV.'],
     ['Lettre prête', '#E0E7FF', 'La lettre t’attend dans Gmail > Brouillons. Les conseils CV sont dans la colonne « Analyse IA ».', 'L’assistant', 'Adapte ton CV, relis la lettre, joins le CV, envoie. Si tu postules sur un site, mets « Postulé » toi-même.'],
     ['À postuler', '#EFF6FF', 'Une offre que tu as trouvée toi-même et que tu veux faire.', 'Toi', 'Postule. L’assistant ajoute des conseils CV dans la colonne « Analyse IA ».'],
@@ -25,7 +25,7 @@ const CandidaturesGuideService = (() => {
     ['Offre reçue', '#DCFCE7', 'L’entreprise te propose le poste.', 'Toi', 'Bravo ! Décide et réponds.'],
     ['Refus', '#F3F4F6', 'Réponse négative. La ligne passe en gris : c’est fini.', 'L’assistant (mail de refus repéré) ou toi', 'Rien.'],
     ['Sans suite', '#F3F4F6', 'Aucune nouvelle depuis 60 jours.', 'L’assistant', 'Rien. Si l’entreprise répond plus tard, le statut se remet à jour tout seul.'],
-    ['Expirée', '#F3F4F6', 'Offre proposée sans « Go » depuis 14 jours, ou offre retirée du site.', 'L’assistant', 'Rien. Remets « Go » si l’offre est encore en ligne.']
+    ['Expirée', '#F3F4F6', 'Offre proposée sans « Go » depuis 14 jours (jamais pendant une pause de la routine), ou offre retirée du site.', 'L’assistant', 'Rien. Remets « Go » si l’offre est encore en ligne.']
   ];
 
   /** Colonne -> [à quoi elle sert, qui la remplit]. */
@@ -76,7 +76,7 @@ const CandidaturesGuideService = (() => {
     'L’assistant ne supprime jamais une ligne et n’envoie jamais rien à ta place : lettres et relances restent dans tes brouillons.',
     'Ce qui part en « Expirée » ou « Sans suite » est expliqué dans la colonne « Notes ».',
     'À ne pas faire : changer les titres des colonnes ou déplacer les colonnes (l’assistant ne s’y retrouverait plus).',
-    'Pour plus de nouvelles offres : ajoute des alertes emploi qui arrivent dans ta boîte Gmail principale.'
+    'Pour plus de nouvelles offres : ajoute des alertes emploi qui arrivent dans ta boîte Gmail principale. Elles sont lues en entier toutes les 2 heures, même déjà ouvertes ou tombées dans les Spams.'
   ];
 
   /**

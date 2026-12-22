@@ -409,7 +409,7 @@ const OfferMatchService = (() => {
   // ---------------------------------------------------------------------------
 
   const CHECK_KEY = 'OFFER_CHECKS';
-  const CHECKS_PER_RUN = 6;
+  const CHECKS_PER_RUN = 12;
   const FACTS_PER_RUN = 3;
   const GONE_NOTE = 'offre retirée du site';
 
@@ -417,7 +417,8 @@ const OfferMatchService = (() => {
   const isGone = (page) => page.code === 404 || page.code === 410 || (page.code === 200 && page.closed);
 
   /**
-   * Une fois par jour, pour chaque offre « Proposée », « Go » ou « Lettre prête » :
+   * Une fois par jour, pour chaque offre « Proposée », « Go » ou « Lettre prête », la moins récemment vue d'abord
+   * (un site qui n'a pas répondu n'est pas compté comme vérifié : l'offre repasse en fin de file) :
    * 1. relit la page : si l'offre a disparu (vu deux fois de suite, à 2 heures d'écart), statut « Expirée »
    *    avec la note « offre retirée du site » ;
    * 2. complète ce qui manque (entreprise, ville, contact, ligne « Lecture de la fiche ») avec la fiche lue.
@@ -438,10 +439,16 @@ const OfferMatchService = (() => {
       if (!keys.has(k)) delete memo[k];
     });
     const day = Utilities.formatDate(new Date(), tz(), 'yyyy-MM-dd');
+    const now = Math.floor(Date.now() / 60000); // en minutes : mémoire courte (9 Ko maximum par propriété)
     const strikes = (x) => (memo[keyOf(x.r)] || {}).strikes || 0;
+    const seenAt = (x) => (memo[keyOf(x.r)] || {}).at || 0;
+    const doneToday = (x) => {
+      const m = memo[keyOf(x.r)] || {};
+      return !!m.at && !m.mute && Utilities.formatDate(new Date(m.at * 60000), tz(), 'yyyy-MM-dd') === day;
+    };
     const due = rows
-      .filter((x) => strikes(x) > 0 || (memo[keyOf(x.r)] || {}).day !== day)
-      .sort((a, b) => strikes(b) - strikes(a))
+      .filter((x) => strikes(x) > 0 || !doneToday(x))
+      .sort((a, b) => strikes(b) - strikes(a) || seenAt(a) - seenAt(b))
       .slice(0, CHECKS_PER_RUN);
     if (due.length === 0) return { checked: 0, expired: 0, completed: 0 };
 
@@ -457,7 +464,10 @@ const OfferMatchService = (() => {
       const key = keyOf(r);
       const m = memo[key] || {};
       const page = pages[i];
-      m.day = day;
+      delete m.day; // ancien format
+      m.at = now;
+      if (page.code === 200 || isGone(page)) delete m.mute;
+      else m.mute = 1;
       if (isGone(page)) {
         m.strikes = (m.strikes || 0) + 1;
         if (m.strikes >= 2) {
@@ -474,7 +484,7 @@ const OfferMatchService = (() => {
         console.log(`Offre peut-être retirée (code ${page.code}) : n°${r[COL.NUM]}, nouvelle vérification au prochain passage.`);
         return;
       }
-      if (page.code === 200) m.strikes = 0;
+      if (page.code === 200) delete m.strikes;
       memo[key] = m;
 
       // Ce qui manque encore sur la ligne.
