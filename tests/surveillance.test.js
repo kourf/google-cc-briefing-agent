@@ -42,4 +42,9 @@ codes['https://site.test/0001'] = 410; // le site répond enfin : fermée
 check(); check();
 assert.strictEqual(rows[0][COL.STATUS], STATUS.EXPIRED, 'une offre muette est bien revérifiée le jour même');
 assert.strictEqual(check().checked, 0, 'le reste a déjà été vu aujourd’hui');
+const closed = run('OfferMatchService')._isClosedPage;
+assert.strictEqual(closed('<b>Comptable</b> <span>Annonce expirée</span> 80%'), true);
+assert.strictEqual(closed('<script>{"publicationEndDate":"2020-01-31"}</script><p>Comptable</p>'), true);
+assert.strictEqual(closed('<script>{"publicationEndDate":"2999-01-31"},"label.expired":"Annonce expirée "</script><p>Comptable</p>'), false);
+assert.strictEqual(closed('<script>{"publicationEndDate":undefined},{"publicationEndDate":"2020-01-31"}</script><p>Comptable</p>'), false);
 console.log('OK : surveillance des offres fermées.');
