@@ -15,8 +15,12 @@
 
 const ApplyBlockService = (() => {
   const KEY = 'APPLY_BLOCK_TODAY';
-  const MINUTES = Number(Config.JOB_TARGETS.blockMinutes) || 120;
-  const TITLE = `Candidatures (${MINUTES % 60 === 0 ? `${MINUTES / 60} h` : `${MINUTES} min`})`;
+  // Fonctions (et non constantes) : Config est chargé après ce fichier par Apps Script.
+  const blockMinutes = () => Number(Config.JOB_TARGETS.blockMinutes) || 120;
+  const blockTitle = () => {
+    const m = blockMinutes();
+    return `Candidatures (${m % 60 === 0 ? `${m / 60} h` : `${m} min`})`;
+  };
   /** Anciens titres du créneau (pour le reconnaître s'il existe déjà). */
   const OLD_TITLES = /^Candidatures \((30 min|\d+ h)\)$/;
   const MARK = 'Créneau ajouté par ton assistant';
@@ -65,9 +69,9 @@ const ApplyBlockService = (() => {
   const freeSlot = (busy, now, firstHour) => {
     const windows = [[firstHour, 12], [14, 18]];
     for (const [from, to] of windows) {
-      for (let min = from * 60; min + MINUTES <= to * 60; min += 30) {
+      for (let min = from * 60; min + blockMinutes() <= to * 60; min += 30) {
         const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(min / 60), min % 60);
-        const end = start.getTime() + MINUTES * 60000;
+        const end = start.getTime() + blockMinutes() * 60000;
         if (start.getTime() < now.getTime() + 5 * 60000) continue;
         if (busy.some((b) => b.start < end && b.end > start.getTime())) continue;
         return start;
@@ -99,7 +103,7 @@ const ApplyBlockService = (() => {
       return { label, created: !attached, attached };
     };
     // 1. Un bloc emploi existe déjà : on y écrit la liste du jour au lieu d'ajouter un créneau.
-    const block = events.find((e) => !e.isAllDayEvent() && (e.getTitle() === TITLE || OLD_TITLES.test(e.getTitle()) || JOB_BLOCK.test(e.getTitle())));
+    const block = events.find((e) => !e.isAllDayEvent() && (e.getTitle() === blockTitle() || OLD_TITLES.test(e.getTitle()) || JOB_BLOCK.test(e.getTitle())));
     if (block) {
       block.setDescription(withTodo(block.getDescription(), todo, view && view.url));
       const label = `${hourText(block.getStartTime())}–${hourText(block.getEndTime())}, ton bloc « ${shortTitle(block.getTitle())} » : la liste du jour est dans sa description`;
@@ -112,16 +116,16 @@ const ApplyBlockService = (() => {
     const firstHour = Math.min(11, Math.max(6, Number(props().getProperty('APPLY_BLOCK_HOUR')) || Number(Config.JOB_TARGETS.blockHour) || 8));
     const start = freeSlot(busy, now, firstHour);
     if (!start) return null;
-    const end = new Date(start.getTime() + MINUTES * 60000);
+    const end = new Date(start.getTime() + blockMinutes() * 60000);
     const description = [
-      `Pendant ces ${MINUTES % 60 === 0 ? `${MINUTES / 60} heures` : `${MINUTES} minutes`}, tu ne fais que ça (la Suisse d’abord) :`,
+      `Pendant ces ${blockMinutes() % 60 === 0 ? `${blockMinutes() / 60} heures` : `${blockMinutes()} minutes`}, tu ne fais que ça (la Suisse d’abord) :`,
       ...todo.map((t) => `- ${t}`),
       '',
       view && view.url ? `Ton tableau : ${view.url}` : '',
       '',
       `${MARK}. Tu peux le déplacer ou le supprimer : il ne sera pas remis aujourd'hui.`
     ].join('\n');
-    cal.createEvent(TITLE, start, end, { description });
+    cal.createEvent(blockTitle(), start, end, { description });
     const label = `${hourText(start)}–${hourText(end)}, ajouté dans ton agenda`;
     console.log(`Créneau Candidatures posé dans l'agenda : ${label}.`);
     return remember(label, false);
