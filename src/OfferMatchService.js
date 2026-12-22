@@ -353,6 +353,8 @@ const OfferMatchService = (() => {
    * @returns {number} nombre d'offres signalées
    */
   const sendHotAlert = (hot) => {
+    // Routine emploi en pause : les meilleures offres restent visibles dans le tableau, sans mail d'alerte.
+    if (!CandidaturesSheetService.isRoutineOn()) return 0;
     const list = (hot || []).slice(0, ALERTS_PER_RUN);
     if (list.length === 0) return 0;
     const { COL } = T();

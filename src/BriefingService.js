@@ -629,7 +629,7 @@ const BriefingService = (() => {
     if (cs.applyBlock) out.push(`Ton créneau Candidatures : ${cs.applyBlock}.`);
     out.push(`${cs.total} ligne(s) : ${cs.toApplyCount} offre(s) à postuler, ${cs.toFollowUpCount} candidature(s) sans réponse depuis ${Config.DEFAULTS.JOB_APPLICATION_RELANCE_DAYS} jours ou plus.`);
     if (cs.proposalsCount > 0) {
-      out.push(`Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
+      out.push(cs.paused ? `Offres gardées pour toi (${cs.proposalsCount}) — rien à faire pendant la pause :` : `Offres que je vous propose (${cs.proposalsCount}) — mettez « Go » dans le tableau pour que je prépare la lettre :`);
       cs.proposals.forEach((p) => out.push(`• ${String(p.score).replace('.', ',')}/10 — ${p.label}${p.city ? ` (${p.city})` : ''}${p.warning ? ` — ${p.warning}` : ''}${p.url ? ` — ${p.url}` : ''}`));
     }
     if (cs.letters && cs.letters.length > 0) out.push(`Lettres prêtes dans vos brouillons Gmail : ${cs.letters.join(' ; ')}.`);

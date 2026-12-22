@@ -148,6 +148,9 @@ const EmailClassifier = (() => {
     return { category: C.SOCIAL, kind: 'linkedin_other' };
   };
 
+  /** Alerte d'offres de France Travail (« Vous avez reçu 10 nouvelles offres ») : de l'emploi, pas de l'administratif. */
+  const isFranceTravailOffers = (text) => /france ?travail|p[oô]le[- ]?emploi/.test(text) && /nouvelles? offres?|offres? d['’]emploi/.test(text);
+
   /**
    * Catégorie déterministe d'un e-mail.
    * @param {Object} email
@@ -161,6 +164,7 @@ const EmailClassifier = (() => {
       // Un e-mail LinkedIn « autre » ne contredit pas l'IA.
       return overridesOnly && linkedIn.kind === 'linkedin_other' ? null : linkedIn;
     }
+    if (isFranceTravailOffers(text)) return { category: Config.EMAIL_CATEGORY.JOBS, kind: 'rule' };
     for (const rule of getRules()) {
       if (overridesOnly && !rule.override) continue;
       if (Utils.containsKeyword(text, rule.keywords)) return { category: rule.category, kind: 'rule' };
@@ -298,6 +302,7 @@ const EmailClassifier = (() => {
     const text = buildSearchText(email);
     const linkedIn = classifyLinkedIn(text);
     if (linkedIn) return linkedIn.kind === 'linkedin_job';
+    if (isFranceTravailOffers(text)) return true;
     const jobsRule = getRules().find((r) => r.category === Config.EMAIL_CATEGORY.JOBS);
     return Utils.containsKeyword(text, jobsRule.keywords);
   };

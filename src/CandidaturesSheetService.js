@@ -1024,6 +1024,11 @@ const CandidaturesSheetService = (() => {
     const today = dayStart(new Date(now));
     if (!isRoutineOn(new Date(now))) {
       view.paused = true;
+      // Pause : le briefing informe seulement, il ne demande ni « Go », ni relance, ni candidature.
+      view.toApply = [];
+      view.toFollowUp = [];
+      view.letters = [];
+      view.cvTips = [];
       view.todayGoal = 'Routine emploi en pause pendant que tu organises tes autres plans : pas d’objectif ni de créneau pour l’instant. Les offres continuent d’arriver dans ton tableau.';
     } else {
       // Dernier jour avec objectif : hier, ou vendredi quand on est lundi.
