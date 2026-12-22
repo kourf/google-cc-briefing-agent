@@ -884,6 +884,7 @@ const BriefingService = (() => {
       lines.push(`=== TES TÂCHES DU JOUR (${tt.todayCount}${tt.overdueCount > 0 ? `, ${tt.overdueCount} EN RETARD` : ''}) ===`);
       tt.today.forEach((t) => lines.push(`- ${t.title} (${t.list})`));
       tt.overdue.forEach((t) => lines.push(`- En retard : ${t.title} (prévu le ${t.dueLabel}, ${t.list})`));
+      if (tt.overdueCount > tt.overdue.length) lines.push(`- et ${tt.overdueCount - tt.overdue.length} autre(s) en retard dans Google Tasks.`);
       lines.push(`Une tâche finie ? Coche-la dans Google Tasks : ${tt.url}`, '');
     }
     const sv = data.suivi;

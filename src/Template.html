@@ -553,6 +553,9 @@
         <li style="font-size: 12.5px; color: #374151; margin-bottom: 3px;"><?= tk.title ?> <span style="font-size: 11px; color: #B91C1C;">(prévu le <?= tk.dueLabel ?>, <?= tk.list ?>)</span></li>
         <? }); ?>
       </ul>
+      <? if (tt.overdueCount > tt.overdue.length) { ?>
+      <div style="font-size: 11.5px; color: #B91C1C; margin-bottom: 6px;">et <?= tt.overdueCount - tt.overdue.length ?> autre(s) en retard dans Google Tasks.</div>
+      <? } ?>
       <? } ?>
       <div style="font-size: 11.5px; color: #6B7280;">Une tâche finie ? Coche-la dans <a href="<?= tt.url ?>" target="_blank" rel="noopener noreferrer" style="color: #1D4ED8; text-decoration: none;">Google Tasks</a> : elle sera notée dans ton suivi.<? if (tt.undated > 0) { ?> <?= tt.undated ?> autre(s) tâche(s) sans date.<? } ?></div>
     </div>

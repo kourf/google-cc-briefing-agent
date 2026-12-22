@@ -637,6 +637,9 @@ const GeminiService = (() => {
     required: ['segments', 'categories']
   });
 
+  /** Temps restant exigé pour un second passage sur les actualités (l'envoi du briefing reste prioritaire). */
+  const SECOND_NEWS_PASS_MS = 150000;
+
   /** Rubrique des sujets HugoDécrypte non classés (mode sans IA ou libellé inconnu). */
   const HUGO_UNCLASSIFIED = 'Sujets de l’édition';
 
@@ -736,19 +739,19 @@ const GeminiService = (() => {
     if (!newsData || !newsData.rawContext) return null;
     const hasHugoSource = Boolean(newsData.hugoEpisode && newsData.hugoEpisode.available);
 
-    const text = generate({
-      purpose: 'actualités',
-      prompt: `${buildNewsPrompt(hasHugoSource)}\n\nSOURCES DU JOUR :\n${newsData.rawContext.substring(0, 80000)}`,
+    const ask = (extra, minRemainingMs) => parseJson(generate({
+      purpose: extra ? 'actualités (rubriques oubliées)' : 'actualités',
+      prompt: `${buildNewsPrompt(hasHugoSource)}\n\nSOURCES DU JOUR :\n${newsData.rawContext.substring(0, 80000)}${extra}`,
       generationConfig: {
         maxOutputTokens: 12288,
         responseMimeType: 'application/json',
         responseSchema: buildNewsSchema()
       },
-      maxModels: 3,
-      minRemainingMs: 60000
-    });
+      maxModels: extra ? 1 : 3,
+      minRemainingMs
+    }));
 
-    const parsed = parseJson(text);
+    const parsed = ask('', 60000);
     if (!parsed || typeof parsed !== 'object') {
       notifyIncident({
         component: 'Actualités du jour',
@@ -760,8 +763,8 @@ const GeminiService = (() => {
       return buildFallbackDigest(newsData);
     }
 
-    const aiSegments = hasHugoSource && Array.isArray(parsed.segments)
-      ? parsed.segments
+    const readSegments = (answer) => (hasHugoSource && answer && Array.isArray(answer.segments)
+      ? answer.segments
           .map((seg) => ({
             timestamp: Utils.sanitizeText(seg.timestamp),
             category: Utils.sanitizeText(seg.category),
@@ -769,7 +772,11 @@ const GeminiService = (() => {
             summary: Utils.sanitizeText(seg.summary)
           }))
           .filter((seg) => seg.headline && seg.summary)
-      : [];
+      : []);
+    const aiSegments = readSegments(parsed);
+
+    // Un sujet déjà raconté dans la partie HugoDécrypte n'est pas répété dans le complément.
+    const alreadyTold = (headline) => aiSegments.some((seg) => NewsService.isToldIn(headline, `${seg.headline} ${seg.summary}`));
 
     // Rubriques ordonnées strictement selon Config.NEWS_CATEGORIES
     const buckets = {};
@@ -778,26 +785,43 @@ const GeminiService = (() => {
     });
     const refs = newsData.refs || {};
     const usedRefs = new Set();
-    for (const rawCat of Array.isArray(parsed.categories) ? parsed.categories : []) {
+    const absorb = (answer) => (answer && Array.isArray(answer.categories) ? answer.categories : []).forEach((rawCat) => {
       const target = Config.resolveNewsCategoryName(Utils.sanitizeText(rawCat.categoryName));
       const headline = Utils.sanitizeText(rawCat.headline);
       const summary = Utils.sanitizeText(rawCat.summary);
       // Lien vers l'article utilisé (référence donnée par l'IA, jamais une adresse qu'elle écrirait elle-même).
       const refKey = Utils.sanitizeText(rawCat.ref || '').replace(/[[\]\s]/g, '').toUpperCase();
       const ref = refs[refKey] && !usedRefs.has(refKey) ? refs[refKey] : null;
-      if (target && headline && summary && buckets[target].length < 2) {
+      if (target && headline && summary && buckets[target].length < 2 && !alreadyTold(headline)) {
         if (ref) usedRefs.add(refKey);
         buckets[target].push({ headline, summary, url: ref ? ref.url : '', source: ref ? ref.source : '' });
       }
+    });
+    absorb(parsed);
+
+    // Rubriques ou sujets de la vidéo oubliés par l'IA : un second passage, seulement pour eux (si le temps le permet).
+    const fallbackFor = (name) => (((newsData.fallbackCategories || []).find((f) => f.name === name) || {}).items || []).filter((it) => !alreadyTold(it.headline));
+    const missingNames = Config.NEWS_CATEGORIES.map((c) => c.name).filter((name) => buckets[name].length === 0 && fallbackFor(name).length > 0);
+    const covered = new Set(aiSegments.map((seg) => timestampToSeconds(seg.timestamp)));
+    const missingSegments = hasHugoSource ? (newsData.hugoEpisode.segments || []).filter((seg) => !covered.has(timestampToSeconds(seg.timestamp))) : [];
+    if (missingNames.length + missingSegments.length > 0 && Utils.hasTimeFor(SECOND_NEWS_PASS_MS)) {
+      const second = ask([
+        '\n\nSECOND PASSAGE : une première réponse a oublié des éléments. Rédige UNIQUEMENT ceux-ci, tous, avec les mêmes règles :',
+        missingNames.length > 0 ? `- "categories" : 1 objet pour chacune de ces rubriques : ${missingNames.map((n) => `"${n}"`).join(' ; ')}.` : '- "categories" : tableau vide.',
+        missingSegments.length > 0 ? `- "segments" : ${missingSegments.map((seg) => `[${seg.timestamp}] ${seg.title}`).join(' ; ')}.` : '- "segments" : tableau vide.'
+      ].join('\n'), SECOND_NEWS_PASS_MS);
+      readSegments(second).filter((seg) => !covered.has(timestampToSeconds(seg.timestamp))).forEach((seg) => aiSegments.push(seg));
+      absorb(second);
     }
+    console.log(`Actualités : ${missingNames.length} rubrique(s) et ${missingSegments.length} sujet(s) de la vidéo oubliés au 1er passage ; ${missingNames.filter((n) => buckets[n].length === 0).length} rubrique(s) encore sans résumé.`);
 
     const categories = [];
     for (const c of Config.NEWS_CATEGORIES) {
       if (buckets[c.name].length > 0) {
         categories.push({ name: c.name, items: buckets[c.name] });
       } else {
-        const fb = (newsData.fallbackCategories || []).find((f) => f.name === c.name);
-        if (fb && fb.items && fb.items.length > 0) categories.push({ name: c.name, items: fb.items.slice(0, 1) });
+        const items = fallbackFor(c.name);
+        if (items.length > 0) categories.push({ name: c.name, items: items.slice(0, 1) });
       }
     }
 

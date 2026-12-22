@@ -587,6 +587,19 @@ const NewsService = (() => {
   };
 
   /**
+   * Un titre est-il déjà raconté dans un texte plus long ? (au moins 3 mots porteurs, soit la moitié du titre)
+   * @param {string} headline
+   * @param {string} text
+   * @returns {boolean}
+   */
+  const isToldIn = (headline, text) => {
+    const title = topicWords(headline);
+    const words = topicWords(text);
+    const common = [...title].filter((w) => words.has(w)).length;
+    return common >= 3 && common / title.size >= 0.5;
+  };
+
+  /**
    * Mots présents dans au moins 4 titres différents du jour.
    * @param {Array<string>} headlines
    * @returns {Set<string>}
@@ -852,6 +865,7 @@ const NewsService = (() => {
   return {
     fetchDailyNewsData,
     rememberTopics,
+    isToldIn,
     checkHugoFeeds
   };
 })();
