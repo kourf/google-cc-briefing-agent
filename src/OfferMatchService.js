@@ -195,7 +195,7 @@ const OfferMatchService = (() => {
   };
 
   /** Phrases des sites quand une offre est fermée ou retirée (LinkedIn, jobup, Indeed, sites d'entreprise). */
-  const CLOSED = /no longer accepting applications|n['’]accepte plus (?:de )?candidatures|ne re[çc]oit plus de candidatures|this job (?:is no longer available|has expired)|job (?:has )?expired|(?:cette )?(?:offre|annonce) (?:n['’]est plus (?:disponible|en ligne|active)|a (?:été|ete) (?:retirée|supprimée|pourvue)|a expiré)|cette (?:offre|annonce) est expirée|le poste (?:a été|est) pourvu|position has been filled|stelle (?:ist )?(?:nicht mehr verfügbar|bereits besetzt)|inserat (?:ist )?nicht mehr/i;
+  const CLOSED = /no longer accepting applications|n['’]accepte plus (?:de )?candidatures|ne re[çc]oit plus de candidatures|candidatures ne sont (?:plus accept[ée]es|pas accept[ée]es pour le moment)|this job (?:is no longer available|has expired)|job (?:has )?expired|(?:cette )?(?:offre|annonce) (?:n['’]est plus (?:disponible|en ligne|active)|a (?:été|ete) (?:retirée|supprimée|pourvue)|a expiré)|cette (?:offre|annonce) est expirée|le poste (?:a été|est) pourvu|position has been filled|stelle (?:ist )?(?:nicht mehr verfügbar|bereits besetzt)|inserat (?:ist )?nicht mehr/i;
 
   /** Vrai si la page dit que l'offre est fermée (texte visible seulement, sans scripts). */
   const isClosedPage = (html) =>
