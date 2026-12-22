@@ -119,9 +119,12 @@ function rangerMailsAssistant() {
 function preparerOffresEtLettres() {
   console.log('=== Offres proposées et lettres de motivation ===');
   try {
-    JobAlertsService.collect();
-    const result = OfferMatchService.run();
-    console.log(JSON.stringify(result));
+    // À la main : plusieurs passages de suite tant qu'il reste des alertes et du temps (2 h entre deux passages automatiques).
+    for (let pass = 0; pass < 4; pass++) {
+      const alerts = JobAlertsService.collect();
+      console.log(JSON.stringify(OfferMatchService.run()));
+      if ((alerts.waiting === 0 && OfferMatchService.waitingCount() === 0) || !Utils.hasTimeFor(150000)) break;
+    }
   } catch (error) {
     console.error(`Offres proposées : ${Utils.redactSensitive(error.stack || error.message)}`);
   }

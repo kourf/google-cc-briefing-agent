@@ -233,6 +233,25 @@ const EveningDebriefService = (() => {
       text.push(...BriefingService.renderApplicationsText(applications));
     }
 
+    // 3 bis. Tableau des candidatures : offres entrées aujourd'hui (information seulement, aucun « Go » demandé pendant la pause).
+    let addedOffers = 0;
+    const board = CandidaturesSheetService.forBriefing();
+    if (board && board.proposalsCount > 0) {
+      const added = board.added && board.added.day === Utilities.formatDate(now, tz(), 'yyyy-MM-dd') ? board.added : { count: 0, best: [] };
+      addedOffers = added.count;
+      const headline = `${added.count > 0 ? `${added.count} offre${added.count > 1 ? 's' : ''} ajoutée${added.count > 1 ? 's' : ''} aujourd’hui` : 'Aucune nouvelle offre aujourd’hui'} • ${board.proposalsCount} gardée${board.proposalsCount > 1 ? 's' : ''} dans ton tableau`;
+      const note = (o) => `${String(o.score).replace('.', ',')}/10`;
+      html.push(section(
+        'Offres d’emploi (ton tableau)',
+        `<div style="font-size:12.5px;color:#374151;">${esc(headline)}.${board.paused ? ' Routine en pause : rien à faire.' : ''} ${link(board.url, 'Ouvrir mon tableau')}</div>` +
+          (added.best.length > 0 ? list(added.best.map((o) => `<strong>${esc(note(o))}</strong> — ${/^https?:/.test(o.url) ? link(o.url, o.label) : esc(o.label)}${o.city ? ` <span style="color:#6B7280;">(${esc(o.city)})</span>` : ''}`)) : ''),
+        '#854D0E'
+      ));
+      text.push('=== OFFRES D’EMPLOI (TON TABLEAU) ===', `${headline}.${board.paused ? ' Routine en pause : rien à faire.' : ''}`);
+      added.best.forEach((o) => text.push(`• ${note(o)} — ${o.label}${o.city ? ` (${o.city})` : ''}`));
+      text.push(`Ouvrir le tableau : ${board.url}`, '');
+    }
+
     // 3 ter. Ta journée (suivi) : tâches cochées aujourd'hui + invitation à répondre en une ligne.
     let doneToday = [];
     try {
@@ -304,7 +323,7 @@ const EveningDebriefService = (() => {
 
     // Anti-pollution : pas de mail le soir s'il n'y a rien d'utile à dire (sauf essai manuel).
     // L'objectif du jour compte comme une nouvelle les jours ouvrés (c'est le rappel demandé).
-    const hasNews = todo > 0 || soon.length > 0 || moved.length > 0 || special.length > 0 || Boolean(goal) ||
+    const hasNews = todo > 0 || soon.length > 0 || moved.length > 0 || special.length > 0 || Boolean(goal) || addedOffers > 0 ||
       Boolean(applications && (applications.newAnswers.length > 0 || applications.toRelance.length > 0));
     if (!hasNews && !(options && options.force)) {
       console.log(`Débriefing du soir non envoyé : rien de nouveau à signaler (${mailCount} mail(s) sans action, aucun rendez-vous demain).`);

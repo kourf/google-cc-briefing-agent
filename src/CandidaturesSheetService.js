@@ -995,6 +995,18 @@ const CandidaturesSheetService = (() => {
       .sort((a, b) => (a.low === b.low ? b.score - a.score : a.low ? 1 : -1));
     view.proposals = proposals.slice(0, 6);
     view.proposalsCount = proposals.length;
+    // Offres entrées dans le tableau aujourd'hui (débriefing du soir), les mieux notées d'abord.
+    const stamp = Utilities.formatDate(new Date(now), tz(), 'dd/MM');
+    const isNew = (r) => new RegExp(`Proposée le ${stamp}(?!\\d)`).test(String(r[COL.NOTES]));
+    view.added = {
+      day: Utilities.formatDate(new Date(now), tz(), 'yyyy-MM-dd'),
+      count: lines.filter(isNew).length,
+      best: lines
+        .filter((r) => isNew(r) && String(r[COL.STATUS]).trim() === STATUS.PROPOSED)
+        .map((r) => ({ label: label(r), city: String(r[COL.CITY]).trim(), score: Number(String(r[COL.SCORE]).replace(',', '.')) || 0, url: String(r[COL.LINK]).trim() }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+    };
     view.letters = lines.filter((r) => String(r[COL.STATUS]).trim() === STATUS.LETTER).map(label).slice(0, 5);
     // Conseils pour adapter le CV (écrits par OfferMatchService dans la colonne « Analyse IA »).
     view.cvTips = lines
