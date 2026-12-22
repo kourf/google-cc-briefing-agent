@@ -453,6 +453,7 @@ const OfferMatchService = (() => {
     if (due.length === 0) return { checked: 0, expired: 0, completed: 0 };
 
     const pages = fetchPages(due.map((x) => ({ url: linkOf(x.r) })));
+    console.log(`Réponses des sites : ${due.map((x, i) => `n°${x.r[COL.NUM]} ${pages[i].code || 'muet'}${pages[i].closed ? ' fermée' : ''}`).join(', ')}.`);
     const unknownCo = (c) => OfferDedup.isUnknownCompany(c);
     const vagueCity = (c) => !String(c || '').trim() || /à vérifier|a verifier/i.test(String(c));
     let expired = 0;
