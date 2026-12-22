@@ -96,6 +96,7 @@ function preparerSuivisAutomatiques() {
   step('Candidatures', () => JobApplicationsService.refresh());
   step('Rangement des mails de l’assistant', () => ReportLabelsService.run());
   step('Tableau des candidatures', () => CandidaturesSheetService.sync());
+  step('Alertes emploi (toutes, même lues ou en Spam)', () => JobAlertsService.collect());
   step('Offres proposées et lettres', () => OfferMatchService.run());
   step('Personnage du jour', () => HistoryService.prepare());
   step('Vidéos suivies', () => VideoDigestService.prepare());
@@ -118,6 +119,7 @@ function rangerMailsAssistant() {
 function preparerOffresEtLettres() {
   console.log('=== Offres proposées et lettres de motivation ===');
   try {
+    JobAlertsService.collect();
     const result = OfferMatchService.run();
     console.log(JSON.stringify(result));
   } catch (error) {
@@ -387,9 +389,18 @@ function runDailyBriefing() {
       return;
     }
 
+    // Google coupe toute exécution à 6 minutes : le réveil de demain et le remplaçant sont donc posés AVANT.
+    const attempt = StateService.beginAttempt();
+    TriggerService.setupDailyTrigger();
+    if (attempt <= 3) TriggerService.scheduleRescueTrigger();
+    else TriggerService.cancelRescueTrigger();
+    GeminiService.setRescueLevel(attempt);
+    if (attempt > 1) console.warn(`Tentative n°${attempt} du jour : la précédente n'a pas abouti.`);
+
     const runStartSec = Math.floor(Date.now() / 1000);
     const result = executeBriefingPipeline_(StateService.initCheckpointIfMissing());
     StateService.recordSuccessfulRun(runStartSec);
+    TriggerService.cancelRescueTrigger();
     console.log('=== Briefing quotidien envoyé avec succès ===', result.stats);
   } catch (error) {
     console.error(`Erreur critique du briefing : ${Utils.redactSensitive(error.stack || error.message)}`);
@@ -402,6 +413,16 @@ function runDailyBriefing() {
       console.error(`Reprogrammation impossible : ${triggerError.message}`);
     }
   }
+}
+
+/**
+ * Remplaçant automatique : 8 minutes après le début d'un briefing coupé par Google, recommence autrement
+ * (autre modèle d'IA, puis actualités simplifiées). Ne fait rien si le briefing est déjà parti.
+ */
+function rattraperBriefing() {
+  TriggerService.cancelRescueTrigger();
+  if (StateService.hasRunToday()) return;
+  runDailyBriefing();
 }
 
 /**

@@ -4,7 +4,7 @@
   "description": "Assistant de briefing quotidien automatique Gmail & Google Calendar propulsé par Gemini AI",
   "main": "Code.js",
   "scripts": {
-    "test": "node tests/chargement.test.js",
+    "test": "node tests/chargement.test.js && node tests/alertes.test.js && node tests/ia-muette.test.js",
     "prepush": "npm test",
     "push": "clasp push --force",
     "pull": "clasp pull",

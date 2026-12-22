@@ -175,6 +175,18 @@ const TriggerService = (() => {
     }
   };
 
+  /**
+   * Remplaçant du briefing : si Google coupe l'exécution à 6 minutes (réponse de l'IA qui n'arrive jamais),
+   * une nouvelle tentative démarre seule RESCUE_AFTER_MIN minutes après le début de la première.
+   */
+  const RESCUE_FUNCTION_NAME = 'rattraperBriefing';
+  const RESCUE_AFTER_MIN = 8;
+  const cancelRescueTrigger = () => deleteTriggersFor([RESCUE_FUNCTION_NAME]);
+  const scheduleRescueTrigger = () => {
+    cancelRescueTrigger();
+    ScriptApp.newTrigger(RESCUE_FUNCTION_NAME).timeBased().after(RESCUE_AFTER_MIN * 60000).create();
+  };
+
   /** Installe l'architecture complète : 06:00:00 exact + watchdog 06h30 + tâches toutes les 2 h + débriefing 21h. */
   const setupAllTriggers = () => {
     setupDailyTrigger();
@@ -213,6 +225,8 @@ const TriggerService = (() => {
 
   return {
     setupDailyTrigger,
+    scheduleRescueTrigger,
+    cancelRescueTrigger,
     setupAllTriggers,
     ensureUrgentFilesTrigger,
     ensureFollowUpTriggers,

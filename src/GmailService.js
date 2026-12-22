@@ -47,9 +47,10 @@ const GmailService = (() => {
    * Quand le même lien apparaît deux fois (« Voir l'emploi » puis l'intitulé), l'intitulé est gardé.
    *
    * @param {string} html
+   * @param {number} [max] - Nombre maximal de liens gardés.
    * @returns {Array<{text: string, url: string}>}
    */
-  const extractJobLinks = (html) => {
+  const extractJobLinks = (html, max = MAX_JOB_LINKS_PER_EMAIL) => {
     const links = [];
     const byKey = new Map();
     for (const m of String(html || '').matchAll(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
@@ -67,7 +68,7 @@ const GmailService = (() => {
         if (GENERIC_LINK_TEXT.test(known.text) && !GENERIC_LINK_TEXT.test(text)) known.text = text;
         continue;
       }
-      if (links.length >= MAX_JOB_LINKS_PER_EMAIL) continue;
+      if (links.length >= max) continue;
       const link = { text, url };
       byKey.set(key, link);
       links.push(link);

@@ -101,6 +101,23 @@ const StateService = (() => {
   };
 
   /**
+   * Compte les tentatives du briefing du jour (une tentative coupée par Google ne laisse aucune autre trace).
+   * @returns {number} Numéro de la tentative qui commence (1, 2, 3…).
+   */
+  const beginAttempt = () => {
+    const day = Utilities.formatDate(new Date(), Config.DEFAULTS.TIMEZONE, 'yyyy-MM-dd');
+    let count = 0;
+    try {
+      const saved = JSON.parse(props().getProperty('BRIEFING_ATTEMPTS') || '{}');
+      if (saved.day === day) count = Number(saved.count) || 0;
+      props().setProperty('BRIEFING_ATTEMPTS', JSON.stringify({ day, count: count + 1 }));
+    } catch (error) {
+      console.warn(`Compteur de tentatives : ${error.message}`);
+    }
+    return count + 1;
+  };
+
+  /**
    * Enregistre un envoi réussi et avance le checkpoint.
    * @param {number} newCheckpointSec - Début de l'exécution réussie.
    */
@@ -125,6 +142,7 @@ const StateService = (() => {
     initCheckpointIfMissing,
     resetCheckpointTo,
     hasRunToday,
+    beginAttempt,
     recordSuccessfulRun
   };
 })();

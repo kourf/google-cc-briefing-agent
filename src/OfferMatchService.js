@@ -137,6 +137,9 @@ const OfferMatchService = (() => {
     return added;
   };
 
+  /** Nombre d'offres gardées qui attendent d'être notées. */
+  const waitingCount = () => readJson(INBOX_KEY, []).length;
+
   /** Texte maximal gardé par offre (une fiche complète fait en général 2 000 à 6 000 caractères). */
   const MAX_TEXT = 12000;
   const LOGIN_WALL = /s['’]identifier|sign in|se connecter|log in|captcha|access denied|accès refusé|enable javascript|activez javascript/i;
@@ -1135,6 +1138,7 @@ POSTES VISÉS : ${Config.JOB_PROFILE.targets}`, withText);
 
   return {
     remember,
+    waitingCount,
     propose,
     repairMailLinks,
     checkProposals,
