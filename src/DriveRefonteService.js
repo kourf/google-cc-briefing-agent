@@ -45,7 +45,7 @@ const DriveRefonteService = (() => {
     IA: '06 IA & PROMPTS',
     MEDIAS: '07 PHOTOS & MEDIAS',
     VOYAGES: '08 VOYAGES & HOTELS',
-    TRIER: '98 A TRIER',
+    TRIER: '00 A DEPOSER ICI',
     ARCHIVES: '99 ARCHIVES',
     TAKEOUT: '99 ARCHIVES/TAKEOUT'
   };
@@ -198,7 +198,7 @@ const DriveRefonteService = (() => {
         } else if (mime === MimeType.PDF && file.getSize() < 8 * 1024 * 1024) {
           pdfBase64 = Utilities.base64Encode(file.getBlob().getBytes());
         } else {
-          console.log(`  - ${name} : type non lisible (${mime}), reste dans 98 A TRIER`);
+          console.log(`  - ${name} : type non lisible (${mime}), reste dans 00 A DEPOSER ICI`);
           continue;
         }
       } catch (error) {
@@ -207,7 +207,7 @@ const DriveRefonteService = (() => {
       }
       if (!pdfBase64 && !text.trim()) {
         proposals[file.getId()] = { nom: name.toLowerCase(), dossier: F.TRIER, resume: 'document vide' };
-        console.log(`  - ${name} : vide, reste dans 98 A TRIER`);
+        console.log(`  - ${name} : vide, reste dans 00 A DEPOSER ICI`);
         continue;
       }
       const p = GeminiService.proposeFileName({ currentName: name, text, pdfBase64, folders: ALL_FOLDERS });

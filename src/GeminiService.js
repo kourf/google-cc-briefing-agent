@@ -1632,7 +1632,7 @@ const GeminiService = (() => {
       `- "dossier" : choisis exactement un dossier dans cette liste : ${file.folders.join(' | ')}.`,
       '- "resume" : une phrase très courte qui dit ce que contient le document.',
       'N\'écris jamais de numéro sensible (numéro fiscal, IBAN, numéro de sécurité sociale, mot de passe) dans le nom ni dans le résumé.',
-      'Si le document est vide ou illisible, garde le nom actuel en minuscules et choisis « 98 A TRIER ».'
+      'Si le document est vide ou illisible, garde le nom actuel en minuscules et choisis « 00 A DEPOSER ICI ».'
     ].join('\n');
     const parts = [{ text: instructions }];
     if (file.pdfBase64) parts.push({ inlineData: { mimeType: 'application/pdf', data: file.pdfBase64 } });
