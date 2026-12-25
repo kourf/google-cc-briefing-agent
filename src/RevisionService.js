@@ -61,5 +61,12 @@ const RevisionService = (() => {
     return events.map((e) => Object.assign({}, e, { study: linesFor(e.title, row) }));
   };
 
-  return { decorate, _rowFor: rowFor, _linesFor: linesFor };
+  /** Lien du planning, à recopier chaque matin dans les blocs d'étude de l'agenda ('' sinon). */
+  const linkFor = (title) => {
+    const id = String(PropertiesService.getScriptProperties().getProperty('REVISION_SHEET_ID') || '').trim();
+    if (!id || !RULES.some((r) => r.block.test(String(title || '')))) return '';
+    return `• Planning de révision : https://docs.google.com/spreadsheets/d/${id}/edit`;
+  };
+
+  return { decorate, linkFor, _rowFor: rowFor, _linesFor: linesFor };
 })();

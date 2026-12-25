@@ -23,6 +23,8 @@ const S = vm.runInContext('RevisionService', context);
 const titles = ['DSCG MCG & MSI', "Finance d'Entreprise", 'Anglais (flashcards)', 'Hard & Soft Skills', 'Sport'];
 const out = S.decorate(titles.map((title) => ({ title })));
 assert.deepStrictEqual(out.map((e) => [...e.study]), [['MCG fiche 1 | MSI fiche 1', 'Cartes à revoir : MCG 2'], [], ['Banking'], [], []]);
+assert.ok(S.linkFor('Hard & Soft Skills').endsWith('/d/x/edit'));
+assert.strictEqual(S.linkFor('Sport'), '');
 id = '';
 assert.strictEqual(S.decorate([{ title: 'DSCG MCG & MSI' }])[0].study, undefined);
 console.log('OK : révisions du jour.');

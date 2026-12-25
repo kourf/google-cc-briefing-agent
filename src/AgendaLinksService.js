@@ -111,7 +111,7 @@ const AgendaLinksService = (() => {
     cal.getEvents(from, to).forEach((e) => {
       if (!e.isRecurringEvent() || done[e.getId()]) return;
       done[e.getId()] = true;
-      const links = linksFor(e.getTitle(), items);
+      const links = [RevisionService.linkFor(e.getTitle()), linksFor(e.getTitle(), items)].filter(Boolean).join('\n');
       const next = merge(e.getDescription(), links);
       if (next === String(e.getDescription() || '').trim()) return;
       const count = links ? links.split('\n').length : 0;
