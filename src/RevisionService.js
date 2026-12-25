@@ -12,6 +12,7 @@ const RevisionService = (() => {
   const RULES = [
     { block: /MCG.*MSI/i, subject: /MCG/i, columns: ['À faire', 'Cartes à revoir'] },
     { block: /Finance d['’]entreprise/i, subject: /Finance/i, columns: ['À faire', 'Cartes à revoir'] },
+    { block: /Finances personnelles/i, columns: ['Finances personnelles'] },
     { block: /Anglais/i, columns: ['Anglais'] },
     { block: /Hard & Soft/i, columns: ['Hard & Soft Skills'] }
   ];
