@@ -534,7 +534,7 @@ const BriefingService = (() => {
       jobOffers,
       sortedInfoGroups,
       lowPriority,
-      todayEvents: agendaView.todayAll,
+      todayEvents: safely('Révisions du jour', () => RevisionService.decorate(agendaView.todayAll), agendaView.todayAll),
       todaySpecialCount: agendaView.todaySpecialCount,
       calendarUrl: Utils.buildCalendarUrl(now),
       routine: agendaView.routine,
@@ -864,6 +864,7 @@ const BriefingService = (() => {
     for (const ev of data.todayEvents) {
       const duration = ev.durationFormatted ? ` (${ev.durationFormatted})` : '';
       lines.push(`• ${ev.timeFormatted} : ${ev.highlight ? '[RDV] ' : ''}${ev.title}${duration}`);
+      for (const line of ev.study || []) lines.push(`  → ${line}`);
       if (ev.description) lines.push(`  ${ev.description}`);
       if (ev.location) lines.push(`  Lieu : ${ev.location}`);
       if (ev.conferenceLink) lines.push(`  Visioconférence : ${ev.conferenceLink}`);
